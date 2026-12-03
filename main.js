@@ -45,7 +45,7 @@
 // =========================================================
 
 window.openDrawingTop = function () {
-  window.open("./drawing.html", "cuberack_drawing", "width=1100,height=800");
+  window.open("./drawing.html?v=20261203-v320", "cuberack_drawing", "width=1100,height=800");
 };
 
 function applyMaterialToAllMeshes() {
@@ -75,33 +75,10 @@ function applyMaterialToAllMeshes() {
 // buildDrawingPayload は下記の詳細版を使用（グローバルに公開済み）
 
 window.openDrawingWindowAndSend = function openDrawingWindowAndSend() {
-  const child = window.open("./drawing.html", "cuberack_drawing");
-  if (!child) {
-    console.warn("[drawing] popup blocked?");
-    return;
+  if (typeof window.__CR_openDrawingNow === "function") {
+    return window.__CR_openDrawingNow();
   }
-
-  const payload = window.buildDrawingPayload();
-
-  function send() {
-    child.postMessage({ type: "CUBERACK_DRAWING_DATA", payload }, "*");
-    console.log("[drawing] sent payload", payload);
-  }
-
-  // 子から READY が来たら送る（確実）
-  function onMsg(ev) {
-    if (!ev.data || typeof ev.data !== "object") return;
-    if (ev.data.type === "CUBERACK_DRAWING_READY") {
-      window.removeEventListener("message", onMsg);
-      send();
-    }
-  }
-  window.addEventListener("message", onMsg);
-
-  // それでも取りこぼす場合の保険（READY前に送っても良いが、ここは保険だけ）
-  setTimeout(() => {
-    try { send(); } catch {}
-  }, 400);
+  console.warn("[drawing] 図面ボタンの受け渡しが初期化されていません");
 };
 
 // =========================================================
@@ -431,55 +408,22 @@ function syncJointMeshesFromData() {
   }
 }
 
-// =========================================
-// LEG を joints 座標に追従させる（x/zのみ）
-//  - 延長/移動で joints が変わったのに LEG が残る問題を防ぐ
-// =========================================
-// =========================================
-// LEG を joints 座標に追従させる（x/zのみ）
-//  - 延長/移動で joints が変わったのに LEG が残る問題を防ぐ
-// =========================================
+// LEG を接続先 Joint の現在座標へ追従させる。
+// legs[] が正本。存在しない legMeshes 配列や userData 走査だけに頼らない。
 function syncLegMeshesFromData() {
   try {
-    const hasJoints = (typeof joints !== "undefined") && Array.isArray(joints);
-    if (!hasJoints) return;
-
-    // ① legMeshes がある環境（存在チェックを必ず入れる）
-    if (typeof legMeshes !== "undefined" && Array.isArray(legMeshes)) {
-      for (let i = 0; i < legMeshes.length; i++) {
-        const lm = legMeshes[i];
-        const j = joints[i];
-        if (!lm || !j) continue;
-
-        if (Number.isFinite(j.x)) lm.position.x = j.x;
-        if (Number.isFinite(j.z)) lm.position.z = j.z;
-      }
+    if (typeof window.syncLegsToConnectedJoints === "function") {
+      window.syncLegsToConnectedJoints();
       return;
     }
-
-    // ② legMeshes が無い環境：userData.type==="leg" を走査して追従
-    if (typeof rackGroup !== "undefined" && rackGroup && typeof rackGroup.traverse === "function") {
-      rackGroup.traverse((obj) => {
-        const ud = obj?.userData;
-        if (!ud) return;
-
-        // leg判定（あなたの実装に合わせて拡張しやすいように複数条件）
-        const isLeg =
-          ud.type === "leg" ||
-          ud.kind === "leg" ||
-          ud.isLeg === true;
-
-        if (!isLeg) return;
-
-        const idx = ud.jointIndex;
-        if (typeof idx !== "number") return;
-
-        const j = joints[idx];
-        if (!j) return;
-
-        if (Number.isFinite(j.x)) obj.position.x = j.x;
-        if (Number.isFinite(j.z)) obj.position.z = j.z;
-      });
+    if (!Array.isArray(legs)) return;
+    for (let i = 0; i < legs.length; i++) {
+      const leg = legs[i];
+      if (!leg || typeof updateLegMeshPosition !== "function") continue;
+      const idx = (typeof window.resolveLegJointIndex === "function")
+        ? window.resolveLegJointIndex(leg)
+        : leg.jointIndex;
+      if (typeof idx === "number" && idx >= 0) updateLegMeshPosition(idx);
     }
   } catch (e) {
     console.warn("[syncLegMeshesFromData] failed:", e);
@@ -608,6 +552,7 @@ function updateConnectorMesh(mesh, aPos, bPos) {
   const sz = mesh.scale.z;
   mesh.scale.set(sx, len / baseLen, sz);
 }
+window.updateConnectorMesh = updateConnectorMesh;
 
 // =========================================================
 // joints → beams/poles mesh を同期（見た目の長さ・向き更新）
@@ -650,6 +595,7 @@ function syncConnectorMeshesFromData() {
 // - プリセット外はオーダー確定
 // =========================================================
 
+window.setSelectedConnectorLengthMm = setSelectedConnectorLengthMm;
 function setSelectedConnectorLengthMm(newLenMm) {
   const len = Number(newLenMm);
   if (!Number.isFinite(len) || len <= 0) return false;
@@ -674,6 +620,10 @@ function setSelectedConnectorLengthMm(newLenMm) {
     console.warn("[setSelectedConnectorLengthMm] connector has no endpoints:", c);
     return false;
   }
+  if (window.v3WorkLayers && typeof window.v3WorkLayers.canEditJoint === "function" && (!window.v3WorkLayers.canEditJoint(aIndex) || !window.v3WorkLayers.canEditJoint(bIndex))) {
+    console.warn("[work-layers] refused length edit");
+    return false;
+  }
 
   const a = joints?.[aIndex];
   const b = joints?.[bIndex];
@@ -682,15 +632,19 @@ function setSelectedConnectorLengthMm(newLenMm) {
     return false;
   }
 
-  const rounded = Math.round(len);
+  const targetLen = (isPole && typeof window.getPoleCadMmFromSku === "function")
+    ? window.getPoleCadMmFromSku(len)
+    : len;
 
-  // --- 現在長さ（実距離） ---
+  // --- 現在長さ（Joint間の実距離。設計寸法の正本） ---
   const dx = (b.x ?? 0) - (a.x ?? 0);
   const dy = (b.y ?? 0) - (a.y ?? 0);
   const dz = (b.z ?? 0) - (a.z ?? 0);
 
-  const currentLen = Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
-  const delta = rounded - currentLen;
+  const currentLen = (typeof window.actualJointDistanceMm === "function")
+    ? window.actualJointDistanceMm(a, b)
+    : Math.hypot(dx, dy, dz);
+  const delta = targetLen - currentLen;
 
   // =========================================================
   // ★ 軸判定：ここで確定（外部関数に依存しない）
@@ -727,7 +681,7 @@ function setSelectedConnectorLengthMm(newLenMm) {
     dx, dy, dz,
     axis,
     currentLen,
-    newLen: rounded,
+    newLen: targetLen,
     delta,
   });
 
@@ -766,10 +720,12 @@ try {
   const dx2 = (jb2?.x ?? 0) - (ja2?.x ?? 0);
   const dy2 = (jb2?.y ?? 0) - (ja2?.y ?? 0);
   const dz2 = (jb2?.z ?? 0) - (ja2?.z ?? 0);
-  const lenAfterShift = Math.round(Math.sqrt(dx2 * dx2 + dy2 * dy2 + dz2 * dz2));
+  const lenAfterShift = (typeof window.actualJointDistanceMm === "function")
+    ? window.actualJointDistanceMm(ja2, jb2)
+    : Math.hypot(dx2, dy2, dz2);
 
-  if (lenAfterShift !== rounded) {
-    console.warn("[len] shift moved 0 (or ineffective) → fallback endpoint move", { axis, delta, lenAfterShift, target: rounded });
+  if (Math.abs(lenAfterShift - targetLen) > 1e-6) {
+    console.warn("[len] shift moved 0 (or ineffective) → fallback endpoint move", { axis, delta, lenAfterShift, target: targetLen });
     // どちら側を動かすか：UIのアンカー（MIN/MAX）を尊重
     const anchorPref = document.getElementById("anchor-side")?.value || "MIN";
     const aV = axis === "x" ? (ja2?.x ?? 0) : axis === "y" ? (ja2?.y ?? 0) : (ja2?.z ?? 0);
@@ -797,11 +753,26 @@ try {
 }
 
   // --- オーダー/プリセット判定（仕様通り：プリセット外=オーダー） ---
-  const isPreset = presets.includes(rounded);
+  // 設計寸法は Joint 間実距離。見積用の丸めは estimate.js 側で行う。
+  const jaFinal = joints?.[aIndex];
+  const jbFinal = joints?.[bIndex];
+  const actualLen = (typeof window.actualJointDistanceMm === "function")
+    ? window.actualJointDistanceMm(jaFinal, jbFinal)
+    : Math.hypot(
+        (jbFinal?.x ?? 0) - (jaFinal?.x ?? 0),
+        (jbFinal?.y ?? 0) - (jaFinal?.y ?? 0),
+        (jbFinal?.z ?? 0) - (jaFinal?.z ?? 0)
+      );
+  const storedLen = actualLen > 0 ? actualLen : targetLen;
+  const skuLen = (isPole && typeof window.getPoleSkuFromCadMm === "function")
+    ? window.getPoleSkuFromCadMm(storedLen)
+    : storedLen;
+  const isPreset = (typeof window.isPresetLengthMm === "function")
+    ? window.isPresetLengthMm(skuLen, presets)
+    : !!(presets && presets.includes(skuLen));
   c.isCustom = !isPreset;
-  c.customLength = c.isCustom ? rounded : null;
-  // lengthMmも更新（板のサイズ計算で使用される）
-  c.lengthMm = rounded;
+  c.customLength = c.isCustom ? skuLen : null;
+  c.lengthMm = skuLen;
 
   // UI/見積/色 も更新
 calcAndRenderEstimate?.();
@@ -863,10 +834,12 @@ function getBeamLenMmByIndex(i) {
   const ja = joints?.[b.a];
   const jb = joints?.[b.b];
   if (!ja || !jb) return 0;
+  if (typeof window.actualJointDistanceMm === "function") return window.actualJointDistanceMm(ja, jb);
   const dx = jb.x - ja.x, dy = jb.y - ja.y, dz = jb.z - ja.z;
-  return Math.round(Math.sqrt(dx*dx + dy*dy + dz*dz));
+  return Math.hypot(dx, dy, dz);
 }
 
+window.updateSelectedConnectorUI = updateSelectedConnectorUI;
 function updateSelectedConnectorUI() {
   const info = document.getElementById("sel-info");
   const before = document.getElementById("len-before");
@@ -1076,12 +1049,15 @@ function normalizeCustomFlagsByActualLength() {
 
       // getBeamLength が無い環境でも壊れないように保険
       let len = null;
-      if (typeof getBeamLength === "function") len = Math.round(getBeamLength(b));
-      else if (typeof getBeamLengthMmSafe === "function") len = Math.round(getBeamLengthMmSafe(b));
+      if (typeof getBeamLength === "function") len = getBeamLength(b);
+      else if (typeof getBeamLengthMmSafe === "function") len = getBeamLengthMmSafe(b);
 
       if (!Number.isFinite(len) || len <= 0) continue;
 
-      const isPreset = beamPresets.includes(len);
+      b.lengthMm = len;
+      const isPreset = (typeof window.isPresetLengthMm === "function")
+        ? window.isPresetLengthMm(len, beamPresets)
+        : beamPresets.includes(len);
       b.isCustom = !isPreset;
       b.customLength = b.isCustom ? len : null;
     }
@@ -1094,23 +1070,27 @@ function normalizeCustomFlagsByActualLength() {
       if (!p) continue;
 
       let len = null;
-      if (typeof getPoleLength === "function") len = Math.round(getPoleLength(p));
+      if (typeof getPoleLength === "function") len = getPoleLength(p);
       else {
-        // fallback：ジョイント座標から
         const a = joints?.[p.a], b = joints?.[p.b];
         if (a && b) {
-          const dx = (a.x ?? 0) - (b.x ?? 0);
-          const dy = (a.y ?? 0) - (b.y ?? 0);
-          const dz = (a.z ?? 0) - (b.z ?? 0);
-          len = Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
+          len = (typeof window.actualJointDistanceMm === "function")
+            ? window.actualJointDistanceMm(a, b)
+            : Math.hypot((a.x ?? 0) - (b.x ?? 0), (a.y ?? 0) - (b.y ?? 0), (a.z ?? 0) - (b.z ?? 0));
         }
       }
 
       if (!Number.isFinite(len) || len <= 0) continue;
 
-      const isPreset = polePresets.includes(len);
+      const sku = (typeof window.getPoleSkuFromCadMm === "function")
+        ? window.getPoleSkuFromCadMm(len)
+        : len;
+      p.lengthMm = sku;
+      const isPreset = (typeof window.isPresetLengthMm === "function")
+        ? window.isPresetLengthMm(sku, polePresets)
+        : polePresets.includes(sku);
       p.isCustom = !isPreset;
-      p.customLength = p.isCustom ? len : null;
+      p.customLength = p.isCustom ? sku : null;
     }
   }
 }
@@ -1241,6 +1221,8 @@ function cancelClusterDragMove() {
   try {
     if (typeof controls !== "undefined" && controls) controls.enabled = true;
   } catch {}
+  try { window.v3MoveGap?.onDragEnd?.(); } catch {}
+  try { window.v3MoveGizmo?.cancelDrag?.(); } catch {}
 }
 
 // UIボタンから呼ぶ（ON->OFF時は強制終了）
@@ -1349,107 +1331,195 @@ function applyJointsToMeshesAndConnectors(indices) {
   });
 }
 
-// ★クラスタを +90° 回転（Y軸）
-window.rotateActiveCluster90 = function (deg = 90) {
+function findPoleForRotate(pivotPoleIndex, pivotJointIndex) {
+  if (typeof pivotPoleIndex === "number" && pivotPoleIndex >= 0 && poles?.[pivotPoleIndex]) {
+    return { pole: poles[pivotPoleIndex], index: pivotPoleIndex };
+  }
+  if (typeof pivotJointIndex !== "number" || pivotJointIndex < 0 || !Array.isArray(poles)) {
+    return null;
+  }
+  const matches = [];
+  poles.forEach((p, i) => {
+    if (p && (p.a === pivotJointIndex || p.b === pivotJointIndex)) matches.push(i);
+  });
+  if (!matches.length) return null;
+  if (matches.length === 1) return { pole: poles[matches[0]], index: matches[0] };
+  let best = matches[0];
+  let bestVert = -1;
+  matches.forEach((i) => {
+    const p = poles[i];
+    const a = joints?.[p.a];
+    const b = joints?.[p.b];
+    if (!a || !b) return;
+    const dy = Math.abs(b.y - a.y);
+    const len = Math.hypot(b.x - a.x, dy, b.z - a.z) || 1;
+    const vert = dy / len;
+    if (vert > bestVert) {
+      bestVert = vert;
+      best = i;
+    }
+  });
+  return { pole: poles[best], index: best };
+}
+
+// 選択Poleの中心線を軸にクラスタを ±90° 回転する
+// P' = A + R(P - A)  （A はPole端点、R は中心線まわり）
+window.rotateActiveCluster90 = function (deg = 90, pivotJointIndex, pivotPoleIndex) {
   console.log("[ROTATE] enter", {
     deg,
+    pivotJointIndex,
+    pivotPoleIndex,
     activeJoint: window.__CR_ACTIVE_JOINT_INDEX__,
     isLengthEdit: window.isLengthEditModeOn,
     isConnect: window.isConnectModeOn,
     dragging: dragState?.active,
   });
 
-  // ガード（既存方針を維持）
   if (window.isLengthEditModeOn || window.isConnectModeOn || dragState?.active) {
-    return;
+    return false;
   }
 
-  // --- 基準ジョイント決定 ---
-  let baseJ = window.__CR_ACTIVE_JOINT_INDEX__;
-
-  // クリック選択がある環境ならそれをフォールバックに使う
-  if ((baseJ == null || baseJ < 0) && typeof selectedJointIndex !== "undefined") {
-    if (typeof selectedJointIndex === "number" && selectedJointIndex >= 0) {
-      baseJ = selectedJointIndex;
-      window.__CR_ACTIVE_JOINT_INDEX__ = baseJ;
-    }
+  const found = findPoleForRotate(pivotPoleIndex, pivotJointIndex);
+  if (!found || !found.pole) {
+    console.warn("[rotate] pole axis is required; no pole selected");
+    return false;
   }
 
-  // クラスタ（ラック島）を取得
+  const pole = found.pole;
+  const ja = joints?.[pole.a];
+  const jb = joints?.[pole.b];
+  const math = window.v3RotateMath;
+  const axisInfo = math && math.poleAxisFromJoints(ja, jb);
+  if (!ja || !jb || !axisInfo) {
+    console.warn("[rotate] pole joints missing", pole.a, pole.b);
+    return false;
+  }
+
+  const baseJ = (typeof pole.a === "number" && pole.a >= 0) ? pole.a : pole.b;
+  window.__CR_ACTIVE_JOINT_INDEX__ = baseJ;
+
+  try { window.rebuildJointClusters?.(); } catch (e) {}
+
   const indices = getClusterJointIndicesFromJointIndex(baseJ);
   if (!indices || !indices.length) {
-    console.warn("[rotate] no active joint/cluster to rotate", {
-      __CR_ACTIVE_JOINT_INDEX__: window.__CR_ACTIVE_JOINT_INDEX__,
-      selectedJointIndex: (typeof selectedJointIndex !== "undefined" ? selectedJointIndex : "(undef)"),
-    });
-    return;
+    console.warn("[rotate] no active joint/cluster to rotate", { baseJ });
+    return false;
+  }
+  if (window.v3WorkLayers && typeof window.v3WorkLayers.canEditIndexes === "function" && !window.v3WorkLayers.canEditIndexes(indices)) {
+    console.warn("[work-layers] refused rotate");
+    return false;
   }
 
-  // --- 回転中心：選択ジョイントのポール軸（Y軸） ---
-  const pivot = joints?.[baseJ];
-  if (!pivot) {
-    console.warn("[rotate] pivot joint not found", baseJ);
-    return;
-  }
-  const cx = pivot.x;
-  const cz = pivot.z;
-
-  // 角度
-  const rad = (deg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-
-  // ジョイント回転（XZ平面で回す）
-  indices.forEach((jIdx) => {
-    const j = joints?.[jIdx];
-    if (!j) return;
-
-    const dx = j.x - cx;
-    const dz = j.z - cz;
-
-    j.x = cx + dx * cos - dz * sin;
-    j.z = cz + dx * sin + dz * cos;
-
-    const mesh = jointMeshes?.[jIdx];
-    if (mesh) mesh.position.set(j.x, j.y, j.z);
-  });
-
-  // 追従更新（既存の updateConnectorMesh を尊重）
+  const rad = math.rotationRadForDeg(deg);
+  const axisKeepA = { x: ja.x, y: ja.y, z: ja.z };
+  const axisKeepB = { x: jb.x, y: jb.y, z: jb.z };
+  const indexSet = new Set(indices);
+  let pivotWorldBefore = null;
   try {
-    beams?.forEach((b) => {
-      if (!b?.mesh) return;
-      const aPos = joints?.[b.a];
-      const bPos = joints?.[b.b];
-      if (!aPos || !bPos) return;
-      updateConnectorMesh(b.mesh, aPos, bPos);
-    });
-    poles?.forEach((p) => {
-      if (!p?.mesh) return;
-      const aPos = joints?.[p.a];
-      const bPos = joints?.[p.b];
-      if (!aPos || !bPos) return;
-      updateConnectorMesh(p.mesh, aPos, bPos);
-    });
-  } catch (e) {
-    console.warn("[rotate] updateConnectorMesh failed", e);
-  }
-
-  // 脚追従（存在する場合のみ）
-  try {
-    if (Array.isArray(legs)) {
-      legs.forEach((l) => {
-        if (!l || l.jointIndex == null) return;
-        updateLegMeshPosition?.(l.jointIndex);
-      });
+    if (window.v3ProductDraw && typeof window.v3ProductDraw.isEnabled === "function" && window.v3ProductDraw.isEnabled()
+        && window.v3MeasureProduct && typeof window.v3MeasureProduct.getJointWorld === "function") {
+      window.v3MeasureProduct.invalidateGraph();
+      pivotWorldBefore = window.v3MeasureProduct.getJointWorld(baseJ);
     }
-  } catch (e) {
-    console.warn("[rotate] leg follow failed", e);
+  } catch (e) {}
+
+  function applyRotate() {
+    indices.forEach((jIdx) => {
+      const j = joints?.[jIdx];
+      if (!j) return;
+      math.applyRotateToPoint(j, axisInfo.origin, axisInfo.axis, rad);
+      const mesh = jointMeshes?.[jIdx];
+      if (mesh) mesh.position.set(j.x, j.y, j.z);
+    });
+
+    // 選択Poleの中心線は動かさない
+    ja.x = axisKeepA.x; ja.y = axisKeepA.y; ja.z = axisKeepA.z;
+    jb.x = axisKeepB.x; jb.y = axisKeepB.y; jb.z = axisKeepB.z;
+    if (jointMeshes?.[pole.a]) jointMeshes[pole.a].position.set(ja.x, ja.y, ja.z);
+    if (jointMeshes?.[pole.b]) jointMeshes[pole.b].position.set(jb.x, jb.y, jb.z);
+
+    try {
+      if (pivotWorldBefore && window.v3MeasureProduct && typeof window.v3MeasureProduct.getJointWorld === "function") {
+        window.v3MeasureProduct.invalidateGraph();
+        const after = window.v3MeasureProduct.getJointWorld(baseJ);
+        if (after) {
+          const dx = pivotWorldBefore.x - after.x;
+          const dy = pivotWorldBefore.y - after.y;
+          const dz = pivotWorldBefore.z - after.z;
+          if (Math.hypot(dx, dy, dz) > 1e-6) {
+            indices.forEach((jIdx) => {
+              const j = joints?.[jIdx];
+              if (!j) return;
+              j.x += dx; j.y += dy; j.z += dz;
+              const mesh = jointMeshes?.[jIdx];
+              if (mesh) mesh.position.set(j.x, j.y, j.z);
+            });
+            window.v3MeasureProduct.invalidateGraph();
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[rotate] product-world pivot compensate failed", e);
+    }
+
+    try {
+      beams?.forEach((b) => {
+        if (!b?.mesh) return;
+        const aPos = joints?.[b.a];
+        const bPos = joints?.[b.b];
+        if (!aPos || !bPos) return;
+        updateConnectorMesh(b.mesh, aPos, bPos);
+      });
+      poles?.forEach((p) => {
+        if (!p?.mesh) return;
+        const aPos = joints?.[p.a];
+        const bPos = joints?.[p.b];
+        if (!aPos || !bPos) return;
+        updateConnectorMesh(p.mesh, aPos, bPos);
+      });
+    } catch (e) {
+      console.warn("[rotate] updateConnectorMesh failed", e);
+    }
+
+    try {
+      if (Array.isArray(legs)) {
+        legs.forEach((l) => {
+          if (!l || l.jointIndex == null) return;
+          updateLegMeshPosition?.(l.jointIndex);
+        });
+      }
+    } catch (e) {
+      console.warn("[rotate] leg follow failed", e);
+    }
+
+    try {
+      (window.panels || []).forEach((p) => {
+        if (!p || !Array.isArray(p.j4)) return;
+        if (!p.j4.some((idx) => indexSet.has(idx))) return;
+        p.side = "auto";
+      });
+      (window.shelves || []).forEach((s) => {
+        if (!s || !Array.isArray(s.j4)) return;
+        if (!s.j4.some((idx) => indexSet.has(idx))) return;
+        s.cellKey = "";
+      });
+      window.rebuildBoards?.();
+    } catch (e) {
+      console.warn("[rotate] rebuildBoards failed", e);
+    }
+
+    try { requestEstimateRender?.("after rotate " + deg); } catch (e) {}
+    try { window.v3StructuralAnalysis?.schedule?.("rotate cluster"); } catch (e) {}
+    try { applyColorChartToAllConnectors?.(); } catch (e) {}
   }
 
-  // 後処理
-  try { saveHistory?.("rotate cluster " + deg); } catch {}
-  try { requestEstimateRender?.("after rotate " + deg); } catch {}
-  try { applyColorChartToAllConnectors?.(); } catch {}
+  if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
+    window.v3CadOps.withSingleHistory("rotate cluster " + deg, applyRotate);
+  } else {
+    applyRotate();
+    try { saveHistory?.("rotate cluster " + deg); } catch (e) {}
+  }
+  return true;
 };
 
 // =========================================================
@@ -1471,20 +1541,33 @@ window.deleteActiveCluster = function (overrideJointIndex, opts) {
     return false;
   }
 
-  // 最新クラスタ
-  if (typeof rebuildJointClusters === "function") rebuildJointClusters();
+  // ラックID優先。接続クラスタだと未結合の別ラックまで巻き込むため。
+  const seed = joints[j0];
+  let clusterJoints = [];
+  if (seed && typeof seed.rackId === "string" && seed.rackId) {
+    for (let i = 0; i < joints.length; i++) {
+      if (joints[i] && joints[i].rackId === seed.rackId) clusterJoints.push(i);
+    }
+  }
+  if (!clusterJoints.length) {
+    if (typeof rebuildJointClusters === "function") rebuildJointClusters();
+    const cid = jointClusterId?.[j0];
+    clusterJoints =
+      (cid != null && jointClusters?.[cid]?.joints?.length)
+        ? jointClusters[cid].joints.slice()
+        : [j0];
+  }
 
-  const cid = jointClusterId?.[j0];
-  const clusterJoints =
-    (cid != null && jointClusters?.[cid]?.joints?.length)
-      ? jointClusters[cid].joints.slice()
-      : [j0];
+  if (window.v3WorkLayers && typeof window.v3WorkLayers.canEditIndexes === "function" && !window.v3WorkLayers.canEditIndexes(clusterJoints)) {
+    console.warn("[work-layers] refused cluster delete");
+    return false;
+  }
 
   if (options.confirm) {
     if (!confirm(`このラック（${clusterJoints.length} joints）を削除しますか？`)) return false;
   }
 
-  if (window.callIfExists) window.callIfExists("saveHistory", "delete cluster");
+  try { window.clearBoardSelection?.(); } catch (e) {}
 
   const delSet = new Set(clusterJoints);
 
@@ -1585,6 +1668,11 @@ window.deleteActiveCluster = function (overrideJointIndex, opts) {
   }
   window.manualLegJointSet = newManualSet;
 
+  // 板は Beam / Pole と同じ old→new 表を1回だけ使う。削除点を含む板は捨て、それ以外は順序を保って付け替える。
+  try { window.remapBoardsForJointIndexMap?.(indexMap); } catch (e) {
+    console.warn("[delete] board j4 remap failed", e);
+  }
+
   // 選択解除
   window.__CR_ACTIVE_JOINT_INDEX__ = undefined;
   try { setSelectedJoint?.(null); } catch {}
@@ -1647,7 +1735,7 @@ window.deleteActiveCluster = function (overrideJointIndex, opts) {
         const l = legs[i];
         if (!l) continue;
         if (typeof createLegMeshForJointIndex === "function") {
-          l.mesh = createLegMeshForJointIndex(l.jointIndex);
+          l.mesh = createLegMeshForJointIndex(l.jointIndex, l);
         }
       }
     } catch (e2) {
@@ -1658,6 +1746,12 @@ window.deleteActiveCluster = function (overrideJointIndex, opts) {
   // 見積・色
   calcAndRenderEstimate?.();
   applyColorChartToAllConnectors?.();
+
+  try { window.v3WorkLayers?.syncRackIds?.(); } catch (e) {}
+  try { window.v3Measure?.remapAfterJointIndexMap?.(indexMap); } catch (e) {}
+
+  // 削除と板の j4 更新が終わった状態を、1件の履歴として残す。
+  if (window.callIfExists) window.callIfExists("saveHistory", "delete cluster");
 
   return true;
 };
@@ -1690,26 +1784,22 @@ function getBeamLength__EARLY(b) {
   const a = joints[b.a];
   const c = joints[b.b];
   if (!a || !c) return 0;
-  return Math.round(
-    new THREE.Vector3(a.x, a.y, a.z).distanceTo(
-      new THREE.Vector3(c.x, c.y, c.z)
-    )
-  );
+  if (typeof window.actualJointDistanceMm === "function") return window.actualJointDistanceMm(a, c);
+  return Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z);
 }
 
 function getPoleLength__EARLY(p) {
   const a = joints[p.a];
   const c = joints[p.b];
   if (!a || !c) return 0;
-  return Math.round(
-    new THREE.Vector3(a.x, a.y, a.z).distanceTo(
-      new THREE.Vector3(c.x, c.y, c.z)
-    )
-  );
+  if (typeof window.actualJointDistanceMm === "function") return window.actualJointDistanceMm(a, c);
+  return Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z);
 }
 
 function getLengthColor__EARLY(lengthMm) {
-  return LENGTH_COLOR_MAP[lengthMm] || LENGTH_COLOR_MAP.order;
+  return (typeof getLengthColor === "function")
+    ? getLengthColor(lengthMm)
+    : (LENGTH_COLOR_MAP[lengthMm] || LENGTH_COLOR_MAP.order);
 }
 
 function renderColorChartTable() {
@@ -2063,7 +2153,32 @@ function findNearestLength(options, targetMm) {
 // highlightedObject, originalMaterial は js/state/state.js で定義済み
 // window経由でアクセス可能
 
+function selectedJointMesh() {
+  const idx = (typeof selectedJointIndex !== "undefined")
+    ? selectedJointIndex
+    : window.selectedJointIndex;
+  if (typeof idx !== "number" || idx < 0) return null;
+  return (jointMeshes && jointMeshes[idx]) || null;
+}
+
+let restoringSelectedJointVisual = false;
+function restoreSelectedJointVisual() {
+  if (restoringSelectedJointVisual) return;
+  const idx = (typeof selectedJointIndex !== "undefined")
+    ? selectedJointIndex
+    : window.selectedJointIndex;
+  if (typeof idx !== "number" || idx < 0) return;
+  restoringSelectedJointVisual = true;
+  try {
+    if (typeof setSelectedJoint === "function") setSelectedJoint(idx);
+  } finally {
+    restoringSelectedJointVisual = false;
+  }
+}
+
 function setHighlight(mesh) {
+  if (!mesh) return;
+  if (mesh === selectedJointMesh()) return;
   if (window.highlightedObject === mesh) return;
 
   resetHighlight();
@@ -2081,6 +2196,7 @@ function setHighlight(mesh) {
   hlMat.opacity = 0.9;
 
   mesh.material = hlMat;
+  try { window.v3InstancePool?.note?.(); } catch (err) {}
 }
 
 function resetHighlight() {
@@ -2093,6 +2209,8 @@ function resetHighlight() {
 
   window.highlightedObject = null;
   window.originalMaterial = null;
+  try { window.v3InstancePool?.note?.(); } catch (err) {}
+  restoreSelectedJointVisual();
 }
 
 // =========================================================
@@ -2211,6 +2329,7 @@ const PRICE_TABLE = {
     200: 500,
     300: 580,
     400: 680,
+    500: 850,
     600: 800,
     800: 930,
   },
@@ -2294,13 +2413,17 @@ function initSmallPartsMaterialUI() {
     const firstType = jointSetTypes[0];
     initialMat = getPartTypeMaterial(firstType);
   } catch {}
-  sel.value = window.coerceSelectableMaterial?.(initialMat) || "IRON";
+  sel.value = window.normalizeMaterial?.(initialMat) || initialMat || "IRON";
 
   // 材質をJointSetのすべてのパーツタイプに適用する関数
   function applyMaterialToJointSet(mat) {
-    const normalizedMat = typeof window.coerceSelectableMaterial === "function"
-      ? window.coerceSelectableMaterial(mat || "IRON")
+    const normalizedMat = typeof window.normalizeMaterial === "function"
+      ? window.normalizeMaterial(mat || "IRON")
       : normalizeMaterial(mat || "IRON");
+    if (window.v3BsStock && typeof window.v3BsStock.gateJointSetApply === "function") {
+      const gate = window.v3BsStock.gateJointSetApply(normalizedMat, 0);
+      if (!gate || gate.ok === false) return;
+    }
     
     for (const type of jointSetTypes) {
       setPartTypeMaterial(type, normalizedMat);
@@ -2405,10 +2528,13 @@ window.applyMaterialColorToAllConnectors = function () {
   const matJointBall = getPartTypeMaterial?.("jointBall") || "IRON";
   const matLeg       = getPartTypeMaterial?.("leg") || "IRON";
 
-  // JointBall：jointMeshes を塗る（選択中は setSelectedJoint が上書きするので解除時に戻る）
+  // JointBall：選択中ハンドルは instance sync が赤を載せるので材質色で消さない
+  const selJointMesh = (typeof window.selectedJointIndex === "number" && window.selectedJointIndex >= 0)
+    ? (window.jointMeshes || [])[window.selectedJointIndex]
+    : null;
   if (Array.isArray(window.jointMeshes)) {
     for (const jm of window.jointMeshes) {
-      if (!jm) continue;
+      if (!jm || jm === selJointMesh) continue;
       applyMaterialColorToMesh(jm, matJointBall);
     }
   }
@@ -2492,10 +2618,138 @@ function getColorForLength(lengthMm) {
 if (!window.viewEl) {
   console.error("[main] window.viewEl is not defined. Make sure js/core/scene.js is loaded.");
 } else {
+  window.viewEl.addEventListener("dblclick", (e) => {
+    if (window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn) return;
+    if (window.__V3_FOOT_CLICK_TIMER__) {
+      clearTimeout(window.__V3_FOOT_CLICK_TIMER__);
+      window.__V3_FOOT_CLICK_TIMER__ = null;
+    }
+    if (window.v3Pushrod && typeof window.v3Pushrod.tryOpenAtClient === "function") {
+      if (window.v3Pushrod.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.tryOpenAtClient === "function") {
+      if (window.v3LevelingFoot.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+      }
+    }
+  });
   window.viewEl.addEventListener("click", (e) => {
+  if (window.__V3_SKIP_LEG_CLICK__) {
+    window.__V3_SKIP_LEG_CLICK__ = false;
+    window.didDrag = false;
+    e.preventDefault();
+    return;
+  }
+
   // 0) ドラッグ直後の誤クリック防止
   if (window.didDrag) {
     window.didDrag = false;
+    return;
+  }
+
+  const wantLegTool = window.__V3_TOOL_MODE__ === "leg";
+  const exclusiveNav = !!(window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn);
+  const wantLegShift = !exclusiveNav && !!(e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey);
+  if (wantLegTool || wantLegShift) {
+    if (e.detail === 2 && window.v3LevelingFoot && typeof window.v3LevelingFoot.tryOpenAtClient === "function") {
+      if (window.__V3_FOOT_CLICK_TIMER__) {
+        clearTimeout(window.__V3_FOOT_CLICK_TIMER__);
+        window.__V3_FOOT_CLICK_TIMER__ = null;
+      }
+      if (window.v3LevelingFoot.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
+    const idx = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
+    if (idx !== -1) {
+      const applyLegToggle = function () {
+        if (wantLegShift && window.__CR_JOINTSET_MATERIAL_APPLY_MODE__) {
+          const sel = document.getElementById("mat-jointSet");
+          const raw = sel?.value || "IRON";
+          const mat = typeof window.coerceSelectableMaterial === "function"
+            ? window.coerceSelectableMaterial(raw)
+            : normalizeMaterial(raw);
+          setPartTypeMaterial("leg", mat);
+          try { calcAndRenderEstimate?.(); } catch {}
+          try { requestEstimateRender?.("jointSet material applied to leg"); } catch {}
+          try { window.reapplyConnectorVisuals?.("jointSet material applied to leg"); } catch {}
+        }
+        toggleLegForJoint(idx);
+        hidePreview?.();
+        hideLegPreview?.();
+      };
+      const hasExisting = typeof hasLegAtJoint === "function" && hasLegAtJoint(idx);
+      if (hasExisting && e.detail === 1 && window.v3LevelingFoot) {
+        if (window.__V3_FOOT_CLICK_TIMER__) clearTimeout(window.__V3_FOOT_CLICK_TIMER__);
+        window.__V3_FOOT_CLICK_TIMER__ = setTimeout(applyLegToggle, 280);
+      } else if (e.detail !== 2) {
+        applyLegToggle();
+      }
+    }
+    e.preventDefault();
+    return;
+  }
+
+  // Select / Move / Rotate / Delete 中は部材追加へ進まない
+  // 選択モードでも既存JBのクリック選択は維持する（専用JBモード廃止の代替）
+  if (window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn) {
+    return;
+  }
+  if (e.detail === 2) {
+    if (window.v3Pushrod && typeof window.v3Pushrod.tryOpenAtClient === "function") {
+      if (window.v3Pushrod.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.tryOpenAtClient === "function") {
+      if (window.v3LevelingFoot.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
+    const stDbl = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY);
+    if (stDbl && stDbl.kind === "structure" && window.v3Structures && typeof window.v3Structures.onPick === "function") {
+      window.v3Structures.onPick(stDbl, e);
+      hidePreview?.();
+      hideLegPreview?.();
+      e.preventDefault();
+      return;
+    }
+  }
+
+  if (window.__V3_TOOL_MODE__ === "select" || window.__V3_TOOL_MODE__ === "joint") {
+    if (!e.altKey && !e.shiftKey && !window.isConnectModeOn && !window.isLengthEditModeOn) {
+      const stHit = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY);
+      if (stHit && stHit.kind === "structure" && window.v3Structures && typeof window.v3Structures.onPick === "function") {
+        window.v3Structures.onPick(stHit, e);
+        hidePreview?.();
+        hideLegPreview?.();
+        return;
+      }
+      const nearIdx = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
+      if (nearIdx !== -1) {
+        setSelectedJoint(nearIdx);
+        hidePreview?.();
+        hideLegPreview?.();
+      } else if (window.v3Structures && typeof window.v3Structures.select === "function") {
+        window.v3Structures.select(null);
+      }
+    }
     return;
   }
 
@@ -2511,10 +2765,31 @@ if (!window.viewEl) {
   if (e.altKey) {
     hideLegPreview();
 
+    const altHit = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true });
+    if (altHit && altHit.kind === "structure") {
+      window.v3Structures?.remove?.(altHit.id);
+      hidePreview();
+      return;
+    }
+    if (altHit && (altHit.kind === "shelf" || altHit.kind === "panel")) {
+      const kind = altHit.kind === "shelf" ? "shelf" : "panel";
+      if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
+        window.v3CadOps.withSingleHistory("delete " + kind, function () {
+          window.deleteBoard?.(kind, altHit.index);
+        });
+      } else {
+        window.deleteBoard?.(kind, altHit.index);
+        window.saveHistory?.("delete " + kind);
+      }
+      window.requestEstimateRender?.("delete " + kind);
+      hidePreview();
+      return;
+    }
+
     const connectorMeshes = [
       ...beams.map((b) => b.mesh),
       ...poles.map((p) => p.mesh),
-    ];
+    ].filter((m) => m && m.visible);
 
     // 子メッシュまで対象にする
     const hitConnector = raycaster.intersectObjects(connectorMeshes, true);
@@ -2527,7 +2802,7 @@ if (!window.viewEl) {
     }
 
     // ここに来たらコネクタに当たっていない → ジョイント削除
-    const hitJoints = raycaster.intersectObjects(jointMeshes);
+    const hitJoints = raycaster.intersectObjects((jointMeshes || []).filter((m) => m && m.visible));
     if (hitJoints.length > 0) {
       const idx = jointMeshes.indexOf(hitJoints[0].object);
       if (idx !== -1) {
@@ -2538,61 +2813,61 @@ if (!window.viewEl) {
     return;
   }
 
-  // （この下に Shift+クリック や プレビュー確定、ジョイント選択の処理が続く）
-
-
-  // --------------------------------------------------
-  // ② Shift + クリック → 脚 ON / OFF
-  // --------------------------------------------------
-  if (e.shiftKey) {
-    const idx = pickJointIndexByClientPos(e.clientX, e.clientY, 24);
-    if (idx !== -1) {
-      // JointSet材質適用モードが有効な場合はLegの材質も適用
-      if (window.__CR_JOINTSET_MATERIAL_APPLY_MODE__) {
-        const sel = document.getElementById("mat-jointSet");
-        const raw = sel?.value || "IRON";
-        const mat = typeof window.coerceSelectableMaterial === "function"
-          ? window.coerceSelectableMaterial(raw)
-          : normalizeMaterial(raw);
-        setPartTypeMaterial("leg", mat);
-        
-        // 見積/部材明細更新
-        try { calcAndRenderEstimate?.(); } catch {}
-        try { requestEstimateRender?.("jointSet material applied to leg"); } catch {}
-        
-        // 3D反映
-        try { window.reapplyConnectorVisuals?.("jointSet material applied to leg"); } catch {}
-      }
-      
-      toggleLegForJoint(idx);
-      hidePreview();
-    }
-    return;
-  }
+  // （この下に プレビュー確定、ジョイント選択の処理が続く）
+  // Shift+クリックの脚切替は click 先頭で処理済み
 
     // --------------------------------------------------
-  // ②.6 通常クリック：ジョイント選択の吸着を最優先
-  //  - 選択中ジョイント付近だけ「確定」を許可
-  //  - それ以外の場所クリックは「ジョイント選択」にする
+  // ②.6 通常クリック：有効プレビュー上なら配置確定を優先
+  //  - hover と同じ候補を使う
+  //  - 候補の有効範囲外で別ジョイントに近ければ選択へ
   // --------------------------------------------------
   if (!e.altKey && !e.shiftKey && !window.isConnectModeOn && !window.isLengthEditModeOn) {
     const nearIdx = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
+    const curSel =
+      (typeof selectedJointIndex !== "undefined")
+        ? selectedJointIndex
+        : (typeof window.selectedJointIndex !== "undefined" ? window.selectedJointIndex : -1);
+    const pick = window.v3PlacePick;
+    const decided = pick && typeof pick.decideAddClick === "function"
+      ? pick.decideAddClick({
+          candidate: pick.getCandidate && pick.getCandidate(),
+          selectedJointIndex: curSel,
+          nearJointIndex: nearIdx,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          project: projectWorldToClient,
+          joints: joints,
+          lengthMm: (function () {
+            let mm = typeof window.getEffectiveCurrentLength === "function"
+              ? window.getEffectiveCurrentLength()
+              : window.currentLengthMm;
+            if (window.currentPartType === "pole" && typeof window.getPoleCadMmFromSku === "function") {
+              const cad = window.getPoleCadMmFromSku(mm);
+              if (Number.isFinite(cad) && cad > 0) mm = cad;
+            }
+            return mm;
+          })(),
+          canAdd: typeof window.v3CanAddPart !== "function" || window.v3CanAddPart(window.currentPartType === "pole" ? "pole" : "beam"),
+        })
+      : null;
 
-    if (nearIdx !== -1) {
-      // 現在の選択ジョイントを取得（環境差の保険）
-      const curSel =
-        (typeof selectedJointIndex !== "undefined")
-          ? selectedJointIndex
-          : (typeof window.selectedJointIndex !== "undefined" ? window.selectedJointIndex : -1);
-
-      // ★「選択ジョイント付近以外」をクリックした場合は、確定へ行かず選択だけで終了
-      if (curSel !== nearIdx) {
-        setSelectedJoint(nearIdx);
-        hidePreview?.();
-        hideLegPreview?.();
-        return;
-      }
-      // curSel === nearIdx のときだけ、この後の既存「プレビュー確定」ロジックへ進む
+    if (decided && decided.action === "place") {
+      // プレビュー確定へ進む（ジョイント選択へ落とさない）
+    } else if (decided && decided.action === "cancel-preview") {
+      hidePreview?.();
+      hideLegPreview?.();
+      if (nearIdx !== -1 && curSel !== nearIdx) setSelectedJoint(nearIdx);
+      return;
+    } else if (decided && decided.action === "select-joint") {
+      setSelectedJoint(decided.jointIndex);
+      hidePreview?.();
+      hideLegPreview?.();
+      return;
+    } else if (nearIdx !== -1 && curSel !== nearIdx) {
+      setSelectedJoint(nearIdx);
+      hidePreview?.();
+      hideLegPreview?.();
+      return;
     }
   }
 
@@ -2614,6 +2889,13 @@ if (window.isConnectModeOn) {
   // --------------------------------------------------
   if (window.previewTargetPos && selectedJointIndex !== null) {
 
+    const addType = window.currentPartType === "pole" ? "pole" : "beam";
+    if (typeof window.v3CanAddPart === "function" && !window.v3CanAddPart(addType)) {
+      hidePreview?.();
+      window.previewTargetPos = null;
+      return;
+    }
+
     const basePos = joints[selectedJointIndex];
     if (!basePos) {
       hidePreview();
@@ -2627,7 +2909,9 @@ if (window.isConnectModeOn) {
     let orderLenNow = null;
     {
       const ui = (typeof getUI === "function") ? getUI() : null;
-      const v = parseInt(String(ui?.orderLengthInput?.value || "").trim(), 10);
+      const v = (typeof window.parseLengthMm === "function")
+        ? window.parseLengthMm(ui?.orderLengthInput?.value)
+        : parseInt(String(ui?.orderLengthInput?.value || "").trim(), 10);
       if (Number.isFinite(v) && v > 0) orderLenNow = v;
     }
 
@@ -2761,7 +3045,7 @@ if (!window.isConnectModeOn && !window.isLengthEditModeOn && !window.__CR_MATERI
         : (Array.isArray(window.jointMeshes) ? window.jointMeshes.filter(Boolean) : 
            (Array.isArray(jointMeshes) ? jointMeshes.filter(Boolean) : []));
 
-    const hitJ = raycaster.intersectObjects(jointTargets, true);
+    const hitJ = raycaster.intersectObjects(jointTargets.filter((m) => m && m.visible), true);
     console.log("[connect/diag] intersect@2605", { win: window.isConnectModeOn, hitLen: hitJ.length });
 
     if (hitJ.length > 0) {
@@ -2876,9 +3160,9 @@ if (!window.isConnectModeOn && !window.isLengthEditModeOn && !window.__CR_MATERI
     // 材質適用モードが有効な場合は長さ変更モードでなくてもBeam/Pole選択を有効化
     if (!window.isConnectModeOn && (lengthModeOn || materialApplyModeOn)) {
       const connectorMeshes = [
-        ...beams.map((b) => b.mesh).filter(Boolean),
-        ...poles.map((p) => p.mesh).filter(Boolean),
-      ];
+        ...beams.map((b) => b.mesh),
+        ...poles.map((p) => p.mesh),
+      ].filter((m) => m && m.visible);
 
       const hitConn = raycaster.intersectObjects(connectorMeshes, true);
       if (hitConn.length > 0) {
@@ -2906,6 +3190,8 @@ if (!window.isConnectModeOn && !window.isLengthEditModeOn && !window.__CR_MATERI
             }
 
 console.log("[select] beam", selectedConnector);
+
+try { window.v3StructuralAnalysis?.onSelectionChanged?.(); } catch (e) {}
 
 // ★見た目の最終適用（ColorChart優先／OFFなら材質色へ復帰）
 window.reapplyConnectorVisuals?.("select beam");
@@ -2950,6 +3236,8 @@ return;
 
 console.log("[select] pole", selectedConnector);
 
+try { window.v3StructuralAnalysis?.onSelectionChanged?.(); } catch (e) {}
+
 // ★見た目の最終適用（ColorChart優先／OFFなら材質色へ復帰）
 window.reapplyConnectorVisuals?.("select pole");
 
@@ -2985,7 +3273,7 @@ return;
   // --------------------------------------------------
   const jointTargets = (Array.isArray(window.jointMeshes) ? window.jointMeshes.filter(Boolean) : 
                          (Array.isArray(jointMeshes) ? jointMeshes.filter(Boolean) : []));
-  const hitJoints = raycaster.intersectObjects(jointTargets);
+  const hitJoints = raycaster.intersectObjects(jointTargets.filter((m) => m && m.visible));
   if (hitJoints.length > 0) {
     const mesh = hitJoints[0].object;
     const idx = (Array.isArray(window.jointMeshes) ? window.jointMeshes.indexOf(mesh) : -1) ||
@@ -3010,9 +3298,18 @@ return;
         
         const sel = document.getElementById("mat-jointSet");
         const raw = sel?.value || "IRON";
-        const mat = typeof window.coerceSelectableMaterial === "function"
-          ? window.coerceSelectableMaterial(raw)
-          : (typeof window.normalizeMaterial === "function" ? window.normalizeMaterial : normalizeMaterial)(raw);
+        const mat = typeof window.normalizeMaterial === "function"
+          ? window.normalizeMaterial(raw)
+          : (typeof normalizeMaterial === "function" ? normalizeMaterial(raw) : raw);
+        if (window.v3BsStock && typeof window.v3BsStock.gateJointSetApply === "function") {
+          const gate = window.v3BsStock.gateJointSetApply(mat, 0);
+          if (!gate || gate.ok === false) {
+            setSelectedJoint(idx);
+            hidePreview?.();
+            hideLegPreview?.();
+            return;
+          }
+        }
         if (typeof window.setPartTypeMaterial === "function") {
           window.setPartTypeMaterial("jointBall", mat);
         } else if (typeof setPartTypeMaterial === "function") {
@@ -3106,13 +3403,37 @@ scene.add(dirLight);
 
 const GRID_SIZE = 30000;
 
+function productFloorYMm() {
+  if (typeof window.getProductFloorYMm === "function") {
+    const n = Number(window.getProductFloorYMm());
+    if (Number.isFinite(n)) return n;
+  }
+  if (typeof window.getFloorYFromBottomJointMm === "function") {
+    const n = Number(window.getFloorYFromBottomJointMm(0));
+    if (Number.isFinite(n)) return n;
+  }
+  if (typeof window.getFloorToBottomJbCenterMm === "function") {
+    const n = Number(window.getFloorToBottomJbCenterMm());
+    if (Number.isFinite(n)) return -n;
+  }
+  return -22;
+}
+
+function applyProductFloorToGrids() {
+  const fy = productFloorYMm();
+  if (typeof grid200 !== "undefined" && grid200) grid200.position.y = fy;
+  if (typeof grid100 !== "undefined" && grid100) grid100.position.y = fy + 0.001;
+  if (typeof grid50 !== "undefined" && grid50) grid50.position.y = fy + 0.002;
+  if (typeof grid25 !== "undefined" && grid25) grid25.position.y = fy + 0.003;
+}
+window.applyProductFloorToGrids = applyProductFloorToGrids;
+
 const grid200 = new THREE.GridHelper(
   GRID_SIZE,
   GRID_SIZE / 200,
   0x444444,
   0x444444
 );
-grid200.position.y = 0;
 setGridMaterial(grid200, 0.18);  // ★ 透明度を設定
 scene.add(grid200);
 
@@ -3122,7 +3443,6 @@ const grid100 = new THREE.GridHelper(
   0x777777,
   0x777777
 );
-grid100.position.y = 0.001;
 setGridMaterial(grid100, 0.16);  // ★ 少しだけ薄く
 scene.add(grid100);
 
@@ -3132,14 +3452,8 @@ const grid50 = new THREE.GridHelper(
   0xaaaaaa,
   0xaaaaaa
 );
-grid50.position.y = 0.002;
 setGridMaterial(grid50, 0.12);   // ★ さらに薄く
 scene.add(grid50);
-
-// ★ グリッド生成が終わったので、ここで一度だけ状態反映
-if (typeof window.updateGridVisibility === "function") {
-  window.updateGridVisibility();
-}
 
 const grid25 = new THREE.GridHelper(
   GRID_SIZE,
@@ -3147,9 +3461,18 @@ const grid25 = new THREE.GridHelper(
   0xcccccc,
   0xcccccc
 );
-grid25.position.y = 0.003;
 setGridMaterial(grid25, 0.08);   // ★ 一番薄く
 scene.add(grid25);
+applyProductFloorToGrids();
+
+// ★ グリッド生成が終わったので、ここで一度だけ状態反映
+if (typeof window.updateGridVisibility === "function") {
+  window.updateGridVisibility();
+}
+window.grid25 = grid25;
+window.grid50 = grid50;
+window.grid100 = grid100;
+window.grid200 = grid200;
 
 // =========================================
 // 左ドラッグで「ラックの島（クラスター）」を移動させる
@@ -3182,6 +3505,12 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     hasUpdate: (typeof updateRaycasterFromPointerEvent === "function")
   });
 
+  if (window.isRotateModeOn || window.isDuplicateModeOn) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
   // ================================
   // 板モード最優先（V1.1.1）
   // ================================
@@ -3191,28 +3520,39 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 
     if (e.button !== 0) return; // 左のみ
 
-    // ジョイントをクリックした場合は4点選択モードに切り替え
     const jointIdx = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
-    if (jointIdx !== -1) {
-      // 4点選択に追加
+    const placeMode = (typeof window.getBoardPlaceMode === "function" && window.getBoardPlaceMode() === "pick4") ? "pick4" : "auto";
+    const pick = window.v3PlacePick;
+    const decided = pick && typeof pick.decideBoardClick === "function"
+      ? pick.decideBoardClick({
+          previewJ4: window.previewBoardJ4,
+          joints: window.joints || joints,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          project: projectWorldToClient,
+          nearJointIndex: jointIdx,
+          selectedCount: (window.selectedJoints4 && window.selectedJoints4.length) || 0,
+          placeMode: placeMode,
+        })
+      : null;
+    if (hitBoardPreviewMesh(e.clientX, e.clientY) || (decided && decided.action === "place")) {
+      window.__CR_BOARD_PENDING_ADD__ = true;
+      window.__CR_BOARD_MOUSE_DOWN_POS__ = { x: e.clientX, y: e.clientY };
+      window.__CR_BOARD_PENDING_J4__ = (decided && decided.j4 && decided.j4.length === 4)
+        ? decided.j4.slice()
+        : ((window.previewBoardJ4 || []).slice());
+      return;
+    }
+    if (placeMode === "auto") return;
+    if (decided && decided.action === "pick-joint") {
+      const added = window.addJointToBoardSelection?.(decided.jointIndex);
+      if (added) return;
+    } else if (jointIdx !== -1) {
       const added = window.addJointToBoardSelection?.(jointIdx);
       if (added) {
         console.log("[board] joint selected for 4-point selection:", jointIdx, "total:", window.selectedJoints4?.length || 0);
-        // 4点選択中は自動プレビューを無効化（4点選択完了時にプレビューが表示される）
         return;
       }
-    }
-
-    // ジョイント以外をクリックした場合、または4点選択が完了している場合はプレビューから板を追加
-    // 4点選択が完了している場合は、その4点でプレビューが表示されているはず
-    if (window.previewBoardJ4 && window.previewBoardJ4.length === 4) {
-      // プレビューから板を追加（ドラッグ判定はpointerupで行う）
-      window.__CR_BOARD_PENDING_ADD__ = true;
-      window.__CR_BOARD_MOUSE_DOWN_POS__ = { x: e.clientX, y: e.clientY };
-      console.log("[board] pointerdown: __CR_BOARD_PENDING_ADD__ = true", {
-        previewJ4: window.previewBoardJ4,
-        hasPreview: !!window.previewBoardMesh
-      });
     }
 
     return;
@@ -3220,18 +3560,41 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 
   if (e.button !== 0 || e.altKey) return; // 左のみ + Alt除外
 
-  // v1.0.5+ manual legs: Shift+クリックで手動LEG追加/削除トグル（最優先）
-  if (e.shiftKey) {
+  // LEG選択モード：脚の選択トグル（ON/OFFはしない。Shiftは従来どおり下で処理）
+  if (window.__V3_TOOL_MODE__ === "legSelect"
+      && !(e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey)
+      && window.v3LegBulk
+      && typeof window.v3LegBulk.handlePickAtClient === "function") {
+    window.v3LegBulk.handlePickAtClient(e.clientX, e.clientY);
+    window.__V3_SKIP_LEG_CLICK__ = true;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
+  // Legモード / Shift+クリック：脚 ON/OFF（同一処理。click 側の二重実行を抑止）
+  const wantLegToolDown = window.__V3_TOOL_MODE__ === "leg";
+  const exclusiveNavDown = !!(window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn);
+  const wantLegShiftDown = !exclusiveNavDown && !!(e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey);
+  if (wantLegToolDown || wantLegShiftDown) {
     try {
-      const j = pickJointIndexByClientPos(e.clientX, e.clientY, 20);
-      if (typeof j === "number" && j >= 0 && typeof toggleManualLeg === "function") {
-        toggleManualLeg(j);
+      const j = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
+      if (typeof j === "number" && j >= 0) {
+        toggleLegForJoint(j);
+        hidePreview?.();
+        hideLegPreview?.();
+        window.__V3_SKIP_LEG_CLICK__ = true;
         e.preventDefault();
         e.stopPropagation();
         return;
       }
+      if (wantLegToolDown) {
+        window.__V3_SKIP_LEG_CLICK__ = true;
+        e.preventDefault();
+        return;
+      }
     } catch (err) {
-      console.warn("[manual leg] pick failed", err);
+      console.warn("[leg] pick failed", err);
     }
   }
 
@@ -3254,17 +3617,30 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   // ★削除モード最優先：MoveMode OFFでも“クリックで削除”できるようにする
   // --------------------------------------------------
   if (window.isDeleteModeOn) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (window.v3RackDelete) return;
+    const hitDel = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true });
+    if (hitDel && hitDel.kind === "structure") {
+      window.v3Structures?.remove?.(hitDel.id);
+      return;
+    }
+    if (hitDel && (hitDel.kind === "shelf" || hitDel.kind === "panel")) {
+      const kind = hitDel.kind === "shelf" ? "shelf" : "panel";
+      if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
+        window.v3CadOps.withSingleHistory("delete " + kind, function () {
+          window.deleteBoard?.(kind, hitDel.index);
+        });
+      } else {
+        window.deleteBoard?.(kind, hitDel.index);
+        window.saveHistory?.("delete " + kind);
+      }
+      window.requestEstimateRender?.("delete " + kind);
+      return;
+    }
     const jDel = pickJointIndexByClientPos(e.clientX, e.clientY, 20);
     if (jDel !== -1) {
-      e.preventDefault();
-      e.stopPropagation();
-
-      // Active を更新してから削除（deleteActiveClusterがactive参照の実装でも動く）
       window.__CR_ACTIVE_JOINT_INDEX__ = jDel;
-
-      // 対象クラスタ削除（あなたの deleteActiveCluster 実装に合わせる）
-      // 1) 引数を取る実装なら jointIndex を渡す
-      // 2) 引数を取らない実装でも active が更新済みなので動く
       window.deleteActiveCluster?.(jDel);
     }
     return; // 削除モード中は“選択”や“移動開始”へ行かない
@@ -3274,6 +3650,11 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   // A) 接続モード最優先（MoveModeの影響を受けない）
   // ================================
   if (window.isConnectModeOn) {
+    if (window.v3ConnectPanel && typeof window.v3ConnectPanel.isJoinActive === "function" && window.v3ConnectPanel.isJoinActive()) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     // ★長さ変更モード中は「接続」を無効化して、選択も残さない
     if (window.isLengthEditModeOn) {
       e.preventDefault();
@@ -3301,7 +3682,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
         : (Array.isArray(jointMeshes) ? jointMeshes.filter(Boolean) : 
            (Array.isArray(window.jointMeshes) ? window.jointMeshes.filter(Boolean) : []));
 
-    const hitJ = raycaster.intersectObjects(jointTargets, true);
+    const hitJ = raycaster.intersectObjects(jointTargets.filter((m) => m && m.visible), true);
 
     let jIdx = -1;
 
@@ -3399,9 +3780,22 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   }
 
   // ================================
-  // B) 通常：クラスタ移動（MoveMode ON の時だけ）
+  // B) Moveモード：ギズモ対象クラスタを選択（Jointドラッグ移動はしない）
   // ================================
   if (!window.isMoveModeOn) return;
+  if (window.v3MoveGizmo && typeof window.v3MoveGizmo.isDragging === "function" && window.v3MoveGizmo.isDragging()) {
+    return;
+  }
+  if (window.v3MovePanel && typeof window.v3MovePanel.blocksGizmo === "function" && window.v3MovePanel.blocksGizmo()) {
+    return;
+  }
+
+  const stMove = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY);
+  if (stMove && stMove.kind === "structure" && window.v3Structures) {
+    window.v3Structures.onPick?.(stMove, e);
+    e.preventDefault();
+    return;
+  }
 
   const jointIndex = pickJointIndexByClientPos(e.clientX, e.clientY, 20);
 if (jointIndex === -1) return;
@@ -3410,6 +3804,7 @@ if (jointIndex === -1) return;
 if (window.isDeleteModeOn) {
   e.preventDefault();
   e.stopPropagation();
+  if (window.v3RackDelete) return;
 
   // ★このクリックで「ラック削除確認→削除」
   const ok = window.deleteActiveCluster?.(jointIndex, { confirm: true });
@@ -3430,6 +3825,16 @@ window.__CR_ACTIVE_JOINT_INDEX__ = jointIndex;
 // ★MoveMode OFF のときは「移動ドラッグ開始」だけしない（記録は残す）
 if (!window.isMoveModeOn) return;
 
+  if (window.v3MovePanel && typeof window.v3MovePanel.onJointPicked === "function") {
+    window.v3MovePanel.onJointPicked(jointIndex);
+    e.preventDefault();
+    return;
+  }
+  if (window.v3MoveGizmo && typeof window.v3MoveGizmo.selectJoint === "function") {
+    window.v3MoveGizmo.selectJoint(jointIndex);
+    e.preventDefault();
+    return;
+  }
 
   if (typeof rebuildJointClusters === "function") rebuildJointClusters();
 
@@ -3438,6 +3843,11 @@ if (!window.isMoveModeOn) return;
     clusterId != null && clusterId >= 0 && jointClusters?.[clusterId]
       ? jointClusters[clusterId].joints
       : [jointIndex];
+
+  if (window.v3WorkLayers && typeof window.v3WorkLayers.canEditIndexes === "function" && !window.v3WorkLayers.canEditIndexes(cluster)) {
+    console.warn("[work-layers] refused move");
+    return;
+  }
 
   dragState.active = true;
   dragState.clusterJointIndices = cluster.slice();
@@ -3462,13 +3872,15 @@ if (!window.isMoveModeOn) return;
 
   // pointer capture 安定化：pointerId を保持して解除に使う
   dragState._pointerId = e.pointerId;
-  renderer.domElement.setPointerCapture?.(e.pointerId);
+  try { renderer.domElement.setPointerCapture?.(e.pointerId); } catch (err) {}
 
   if (typeof controls !== "undefined" && controls) controls.enabled = false;
+  try { window.v3MoveGap?.onDragStart?.(dragState.clusterJointIndices); } catch {}
 });
 
 // ★ ドラッグ中
 renderer.domElement.addEventListener("pointermove", (e) => {
+  if (window.v3MoveGizmo && typeof window.v3MoveGizmo.isDragging === "function" && window.v3MoveGizmo.isDragging()) return;
   if (!dragState.active || !dragState.clusterJointIndices?.length) return;
 
   updateRaycasterFromPointerEvent(e);
@@ -3524,15 +3936,44 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     if (!aPos || !bPos) return;
     updateConnectorMesh(p.mesh, aPos, bPos);
   });
+
+  // 板は j4 のJoint参照を維持したまま、動いたJointの現在座標から再配置する
+  let boardsMoved = false;
+  dragState.clusterJointIndices.forEach((jIdx, i) => {
+    const j = joints[jIdx];
+    const base = dragState.clusterStartPositions[i];
+    if (!j || !base) return;
+    if (Math.abs(j.x - base.x) > 0.01 || Math.abs(j.y - base.y) > 0.01 || Math.abs(j.z - base.z) > 0.01) {
+      boardsMoved = true;
+    }
+  });
+  if (boardsMoved && typeof window.rebuildBoards === "function") {
+    try { window.rebuildBoards(dragState.clusterJointIndices); } catch (err) {
+      console.warn("[move] rebuildBoards failed", err);
+    }
+  }
+  try { window.v3MoveGap?.onDragMove?.(); } catch {}
 });
 
 // ★ ドラッグ終了
 function endClusterDrag() {
   if (!dragState.active) return;
 
+  const movedJointIndices = (dragState.clusterJointIndices || []).filter((jIdx, i) => {
+    const j = joints[jIdx];
+    const base = dragState.clusterStartPositions?.[i];
+    if (!j || !base) return false;
+    return Math.abs(j.x - base.x) > 0.01 || Math.abs(j.y - base.y) > 0.01 || Math.abs(j.z - base.z) > 0.01;
+  });
+  if (movedJointIndices.length && typeof window.rebuildBoards === "function") {
+    try { window.rebuildBoards(dragState.clusterJointIndices); } catch (err) {
+      console.warn("[move] rebuildBoards failed", err);
+    }
+  }
+
   const pid = dragState._pointerId;
   if (pid != null) {
-    renderer?.domElement?.releasePointerCapture?.(pid);
+    try { renderer?.domElement?.releasePointerCapture?.(pid); } catch (err) {}
   }
   dragState._pointerId = null;
 
@@ -3546,8 +3987,11 @@ function endClusterDrag() {
 
   if (typeof controls !== "undefined" && controls) controls.enabled = true;
 
+  try { window.v3MoveGap?.onDragEnd?.(); } catch {}
+
   if (window.callIfExists) window.callIfExists("saveHistory", "move cluster");
   requestEstimateRender("after move cluster");
+  try { window.v3StructuralAnalysis?.schedule?.("move cluster"); } catch (e) {}
   applyColorChartToAllConnectors?.();
 }
 
@@ -3566,6 +4010,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
       console.log("[board] drag detected, cancel", moveDist);
       window.__CR_BOARD_PENDING_ADD__ = false;
       window.__CR_BOARD_MOUSE_DOWN_POS__ = null;
+      window.__CR_BOARD_PENDING_J4__ = null;
       return;
     }
   }
@@ -3575,9 +4020,11 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     console.log("[board] adding board from preview (pointerup)");
     window.__CR_BOARD_PENDING_ADD__ = false;
     window.__CR_BOARD_MOUSE_DOWN_POS__ = null;
+    const pendingJ4 = window.__CR_BOARD_PENDING_J4__;
+    window.__CR_BOARD_PENDING_J4__ = null;
     
     if (typeof window.addBoardFromPreview === "function") {
-      window.addBoardFromPreview();
+      window.addBoardFromPreview(pendingJ4);
     } else {
       console.warn("[board] addBoardFromPreview not found");
     }
@@ -3591,27 +4038,23 @@ renderer.domElement.addEventListener("pointercancel", endClusterDrag);
 // =========================================================
 // カメラ距離に応じてグリッドを自動切り替え
 // =========================================================
+function hideGridHelpers() {
+  if (typeof grid50 !== "undefined" && grid50) grid50.visible = false;
+  if (typeof grid100 !== "undefined" && grid100) grid100.visible = false;
+  if (typeof grid200 !== "undefined" && grid200) grid200.visible = false;
+}
+
 function updateGridVisibilityByDistance() {
   
   // ★ 追加：UIトグルがOFFなら、距離判定より優先して完全非表示
   if (typeof gridEnabled !== "undefined" && !gridEnabled) {
-    // GridHelperを全部隠す
-    if (typeof scene !== "undefined" && scene) {
-      scene.traverse((obj) => {
-        if (obj && obj.isGridHelper) obj.visible = false;
-      });
-    }
+    hideGridHelpers();
     return;
   }
 
   // ★ 追加：背景写真ONの場合は、距離判定より優先して完全非表示
   if (typeof window.isBackgroundPhotoOn !== "undefined" && window.isBackgroundPhotoOn) {
-    // GridHelperを全部隠す
-    if (typeof scene !== "undefined" && scene) {
-      scene.traverse((obj) => {
-        if (obj && obj.isGridHelper) obj.visible = false;
-      });
-    }
+    hideGridHelpers();
     return;
   }
 
@@ -3678,16 +4121,7 @@ function setGridMaterial(helper, opacity) {
 // - disposeJointMeshByIndex, disposeBeamMesh, disposePoleMesh, disposeLegMesh
 // window経由でアクセス可能
 
-// createLegMeshForJointIndex は js/parts/legs.js に移動済み
-
-function updateLegMeshPosition(jointIndex) {
-  const leg = legs.find((l) => l.jointIndex === jointIndex);
-  if (leg && leg.mesh) {
-    const j = joints[jointIndex];
-    const offsetY = LEG_TOTAL_HEIGHT / 2 + jointRadius;
-    leg.mesh.position.set(j.x, j.y - offsetY, j.z);
-  }
-}
+// createLegMeshForJointIndex / updateLegMeshPosition は js/parts/legs.js に移動済み
 
 // isBottomJoint, hasLegAtJoint, addLegIfNeeded, hideLegPreview, showLegPreview, toggleLegForJoint は js/parts/legs.js に移動済み
 
@@ -3711,39 +4145,9 @@ function hasPoleBelowJoint(jointIndex) {
   return false;
 }
 
-// v1.0.5+ manual legs: 手動LEGの追加/削除トグル
+// v1.0.5+ manual legs: 既存呼び出しは toggleLegForJoint に委譲する
 function toggleManualLeg(jointIndex) {
-  if (jointIndex == null || jointIndex < 0) return;
-  const j = joints?.[jointIndex];
-  if (!j) return;
-
-  if (typeof window.saveHistory === "function") window.saveHistory("toggle manual leg");
-  const set = window.manualLegJointSet || new Set();
-  window.manualLegJointSet = set;
-
-  if (set.has(jointIndex)) {
-    set.delete(jointIndex);
-    const idx = legs.findIndex((l) => l.jointIndex === jointIndex);
-    if (idx !== -1) {
-      const leg = legs[idx];
-      if (typeof disposeLegMesh === "function") disposeLegMesh(leg);
-      legs.splice(idx, 1);
-    }
-  } else {
-    if (hasPoleBelowJoint(jointIndex)) {
-      console.warn("[manual leg] 直下にPOLEがあるためLEGを追加できません。", jointIndex);
-      return;
-    }
-    if (legs.some((l) => l.jointIndex === jointIndex)) return;
-    const material = (typeof normalizeMaterial === "function") ? normalizeMaterial(j.material) : (j.material || "IRON");
-    const mesh = (typeof createLegMeshForJointIndex === "function") ? createLegMeshForJointIndex(jointIndex) : null;
-    if (mesh && typeof applyMaterialColorToMesh === "function") applyMaterialColorToMesh(mesh, material);
-    legs.push({ jointIndex, material, mesh });
-    set.add(jointIndex);
-  }
-
-  if (typeof syncLegCountInput === "function") syncLegCountInput();
-  if (typeof window.requestEstimateRender === "function") window.requestEstimateRender("after toggle manual leg");
+  if (typeof toggleLegForJoint === "function") return toggleLegForJoint(jointIndex);
 }
 
 function updateLegCountFromArray() {
@@ -3789,6 +4193,82 @@ function hidePreview() {
     window.previewJoint = null;
   }
   window.previewTargetPos = null;
+  if (window.v3PlacePick && typeof window.v3PlacePick.clearCandidate === "function") {
+    window.v3PlacePick.clearCandidate();
+  }
+  resetHighlight?.();
+  restoreSelectedJointVisual();
+}
+
+function projectWorldToClient(pos) {
+  if (!pos || !camera || !renderer || !renderer.domElement) return null;
+  const rect = renderer.domElement.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const v = new THREE.Vector3(pos.x, pos.y, pos.z).project(camera);
+  if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || v.z > 1) return null;
+  return {
+    x: rect.left + (v.x + 1) * 0.5 * rect.width,
+    y: rect.top + (1 - (v.y + 1) * 0.5) * rect.height,
+  };
+}
+
+function rememberPlaceCandidate(basePos, targetPos, existingIndex, vis) {
+  const pick = window.v3PlacePick;
+  if (!pick || typeof pick.makePlaceCandidate !== "function") return null;
+  const kind = window.currentPartType === "pole" ? "pole" : "beam";
+  let axis = "x";
+  let dir = 1;
+  let lengthMm = 0;
+  if (kind === "pole") {
+    axis = "y";
+    dir = targetPos.y >= basePos.y ? 1 : -1;
+    lengthMm = Math.abs(targetPos.y - basePos.y);
+  } else if (Math.abs(targetPos.z - basePos.z) > Math.abs(targetPos.x - basePos.x)) {
+    axis = "z";
+    dir = targetPos.z >= basePos.z ? 1 : -1;
+    lengthMm = Math.abs(targetPos.z - basePos.z);
+  } else {
+    axis = "x";
+    dir = targetPos.x >= basePos.x ? 1 : -1;
+    lengthMm = Math.abs(targetPos.x - basePos.x);
+  }
+  const cand = pick.makePlaceCandidate({
+    kind: kind,
+    fromJoint: selectedJointIndex,
+    fromPos: basePos,
+    toPos: targetPos,
+    lengthMm: lengthMm,
+    axis: axis,
+    dir: dir,
+    toJoint: existingIndex,
+  });
+  if (cand && vis && vis.from && vis.to) {
+    cand.displayFrom = { x: vis.from.x, y: vis.from.y, z: vis.from.z };
+    cand.displayTo = { x: vis.to.x, y: vis.to.y, z: vis.to.z };
+  }
+  pick.setCandidate(cand);
+  return cand;
+}
+
+function highlightPlaceDest(existingIndex) {
+  if (typeof existingIndex === "number" && existingIndex >= 0 && jointMeshes && jointMeshes[existingIndex]) {
+    setHighlight?.(jointMeshes[existingIndex]);
+    restoreSelectedJointVisual();
+    return;
+  }
+  resetHighlight?.();
+}
+
+function hitBoardPreviewMesh(clientX, clientY) {
+  const mesh = window.previewBoardMesh;
+  if (!mesh || !raycaster || !camera || !renderer) return false;
+  const rect = renderer.domElement.getBoundingClientRect();
+  if (!rect.width || !rect.height) return false;
+  mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObject(mesh, false);
+  return !!(hits && hits.length);
 }
 
 // raycaster, mouse は js/core/scene.js で定義済み
@@ -3960,18 +4440,48 @@ function showPreview(basePos, targetPos) {
     );
     rackGroup.add(window.previewConnector); // ★
   }
-  updateConnectorMesh(window.previewConnector, basePos, targetPos);
-
   if (!window.previewJoint) {
     window.previewJoint = new THREE.Mesh(jointGeometry, jointMaterialPreview.clone());
     rackGroup.add(window.previewJoint); // ★
   }
-  window.previewJoint.position.set(targetPos.x, targetPos.y, targetPos.z);
 
   window.previewTargetPos = { ...targetPos };
+
+  let vis = null;
+  if (window.v3ProductDraw && typeof window.v3ProductDraw.previewVisual === "function") {
+    let sku = (typeof getEffectiveCurrentLength === "function")
+      ? getEffectiveCurrentLength()
+      : window.currentLengthMm;
+    vis = window.v3ProductDraw.previewVisual({
+      fromIndex: selectedJointIndex,
+      cadFrom: basePos,
+      cadTo: targetPos,
+      toIndex: existingIndex,
+      kind: window.currentPartType === "pole" ? "pole" : "beam",
+      sku: sku,
+    });
+  }
+  const drawA = vis && vis.pipeA ? vis.pipeA : basePos;
+  const drawB = vis && vis.pipeB ? vis.pipeB : targetPos;
+  updateConnectorMesh(window.previewConnector, drawA, drawB);
+  const jpos = vis && vis.to ? vis.to : targetPos;
+  window.previewJoint.position.set(jpos.x, jpos.y, jpos.z);
+  const jsx = vis && vis.jbSx ? vis.jbSx : 1;
+  const jsy = vis && vis.jbSy ? vis.jbSy : 1;
+  window.previewJoint.scale.set(jsx, jsy, jsx);
+
+  rememberPlaceCandidate(basePos, targetPos, existingIndex, vis);
+  highlightPlaceDest(existingIndex);
 }
 
 function updatePreviewWithMouse(clientX, clientY) {
+  const addType = window.currentPartType === "pole" ? "pole" : "beam";
+  if (typeof window.v3CanAddPart === "function" && !window.v3CanAddPart(addType)) {
+    hidePreview?.();
+    window.previewTargetPos = null;
+    return;
+  }
+
   // ★最小パッチ：長さ変更モード中は「選択もプレビューも必ず消して」ここで終了
   if (window.isLengthEditModeOn) {
     // 選択解除（この関数は null を「未選択」として扱っているので null に揃える）
@@ -4005,14 +4515,18 @@ function updatePreviewWithMouse(clientX, clientY) {
     return;
   }
 
+  const dispBase = (window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function")
+    ? (window.v3ProductDraw.displayJoint(selectedJointIndex) || base)
+    : base;
+
   const rect = renderer.domElement.getBoundingClientRect();
   mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
   raycaster.setFromCamera(mouse, camera);
 
-  // ビーム用の水平面（y = base.y）
-  const planeForBeam = new THREE.Plane(new THREE.Vector3(0, 1, 0), -base.y);
+  // ビーム用の水平面（表示JBの製品ワールド高さ。確定は CAD base のまま）
+  const planeForBeam = new THREE.Plane(new THREE.Vector3(0, 1, 0), -dispBase.y);
 
   // ===== ビームプレビュー =====
   if (window.currentPartType === "beam") {
@@ -4022,8 +4536,8 @@ function updatePreviewWithMouse(clientX, clientY) {
       return;
     }
 
-    const dx = hit.x - base.x;
-    const dz = hit.z - base.z;
+    const dx = hit.x - dispBase.x;
+    const dz = hit.z - dispBase.z;
 
     // ごく近いところは無視
     const distSq = dx * dx + dz * dz;
@@ -4048,7 +4562,9 @@ let length = null;
 
 // 1) Order ONなら orderLengthInput を使う
 if (!!window.isOrderModeOn && ui?.orderLengthInput) {
-  const v = parseInt(String(ui.orderLengthInput.value || "").trim(), 10);
+  const v = (typeof window.parseLengthMm === "function")
+    ? window.parseLengthMm(ui.orderLengthInput.value)
+    : parseInt(String(ui.orderLengthInput.value || "").trim(), 10);
   if (Number.isFinite(v) && v > 0) length = v;
 }
 
@@ -4075,7 +4591,7 @@ const targetPos = {
 
   // ===== ポールプレビュー =====
   if (window.currentPartType === "pole") {
-    const baseVec = new THREE.Vector3(base.x, base.y, base.z);
+    const baseVec = new THREE.Vector3(dispBase.x, dispBase.y, dispBase.z);
     const baseNDC = baseVec.clone().project(camera);
     const baseScreenY =
       rect.top + (1 - (baseNDC.y + 1) * 0.5) * rect.height;
@@ -4084,7 +4600,11 @@ const targetPos = {
     const isUp = dyScreen < 0;
     const dirY = isUp ? 1 : -1;
 
-    const length = getEffectiveCurrentLength();
+    let length = getEffectiveCurrentLength();
+    if (typeof window.getPoleCadMmFromSku === "function") {
+      const cad = window.getPoleCadMmFromSku(length);
+      if (Number.isFinite(cad) && cad > 0) length = cad;
+    }
     const targetY = base.y + dirY * length;
 
     if (targetY < 0) {
@@ -4340,6 +4860,15 @@ if (!m) {
   canvas.addEventListener(
     "mousedown",
     (e) => {
+      if (window.isRotateModeOn || window.isDuplicateModeOn) {
+        e.preventDefault();
+        e.stopPropagation();
+        hidePreview?.();
+        hideLegPreview?.();
+        hideBoardPreview?.();
+        return;
+      }
+
       // ★長さ変更モード中は「何も確定しない」＋「選択見た目を確実に解除」
       if (window.isLengthEditModeOn) {
         // まず状態を消す
@@ -4385,29 +4914,39 @@ if (!m) {
 
         if (e.button !== 0) return; // 左のみ
 
-        // ジョイントをクリックした場合は4点選択モードに切り替え
         const jointIdx = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
-        if (jointIdx !== -1) {
-          // 4点選択に追加
+        const placeMode = (typeof window.getBoardPlaceMode === "function" && window.getBoardPlaceMode() === "pick4") ? "pick4" : "auto";
+        const pick = window.v3PlacePick;
+        const decided = pick && typeof pick.decideBoardClick === "function"
+          ? pick.decideBoardClick({
+              previewJ4: window.previewBoardJ4,
+              joints: window.joints || joints,
+              clientX: e.clientX,
+              clientY: e.clientY,
+              project: projectWorldToClient,
+              nearJointIndex: jointIdx,
+              selectedCount: (window.selectedJoints4 && window.selectedJoints4.length) || 0,
+              placeMode: placeMode,
+            })
+          : null;
+        if (hitBoardPreviewMesh(e.clientX, e.clientY) || (decided && decided.action === "place")) {
+          window.__CR_BOARD_PENDING_ADD__ = true;
+          window.__CR_BOARD_MOUSE_DOWN_POS__ = { x: e.clientX, y: e.clientY };
+          window.__CR_BOARD_PENDING_J4__ = (decided && decided.j4 && decided.j4.length === 4)
+            ? decided.j4.slice()
+            : ((window.previewBoardJ4 || []).slice());
+          return;
+        }
+        if (placeMode === "auto") return;
+        if (decided && decided.action === "pick-joint") {
+          const added = window.addJointToBoardSelection?.(decided.jointIndex);
+          if (added) return;
+        } else if (jointIdx !== -1) {
           const added = window.addJointToBoardSelection?.(jointIdx);
           if (added) {
             console.log("[board] joint selected for 4-point selection:", jointIdx, "total:", window.selectedJoints4?.length || 0);
-            // 4点選択中は自動プレビューを無効化（4点選択完了時にプレビューが表示される）
             return;
           }
-        }
-
-        // ジョイント以外をクリックした場合、または4点選択が完了している場合はプレビューから板を追加
-        // 4点選択が完了している場合は、その4点でプレビューが表示されているはず
-        if (window.previewBoardJ4 && window.previewBoardJ4.length === 4) {
-          // プレビューから板を追加（ドラッグ判定はmouseupで行う）
-          // ここでは処理をマークするだけ
-          window.__CR_BOARD_PENDING_ADD__ = true;
-          window.__CR_BOARD_MOUSE_DOWN_POS__ = { x: e.clientX, y: e.clientY };
-          console.log("[board] mousedown: __CR_BOARD_PENDING_ADD__ = true", {
-            previewJ4: window.previewBoardJ4,
-            hasPreview: !!window.previewBoardMesh
-          });
         }
 
         // ★板モード中は「通常のジョイント選択/生成」へ流さない
@@ -4425,6 +4964,11 @@ if (!m) {
 });
 
       if (window.isConnectModeOn) {
+        if (window.v3ConnectPanel && typeof window.v3ConnectPanel.isJoinActive === "function" && window.v3ConnectPanel.isJoinActive()) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
 
@@ -4441,7 +4985,7 @@ if (!m) {
             ? jointPickTargets
             : (Array.isArray(jointMeshes) ? jointMeshes.filter(Boolean) : []);
 
-        const hitJ = raycaster.intersectObjects(jointTargets, true);
+        const hitJ = raycaster.intersectObjects(jointTargets.filter((m) => m && m.visible), true);
 
         let jIdx = -1;
         if (hitJ.length > 0) {
@@ -4569,8 +5113,22 @@ if (jointIndex !== -1) {
   // ★MoveModeのON/OFFに関係なく「回転対象」を記録
   window.__CR_ACTIVE_JOINT_INDEX__ = jointIndex;
 
-  // ★MoveMode ON のときだけクラスタドラッグ開始
+  // ★MoveMode ON のときはギズモ対象を選ぶ（旧クラスタドラッグは開始しない）
   if (!!window.isMoveModeOn) {
+    if (window.v3MovePanel && typeof window.v3MovePanel.blocksGizmo === "function" && window.v3MovePanel.blocksGizmo()) {
+      e.preventDefault();
+      return;
+    }
+    if (window.v3MovePanel && typeof window.v3MovePanel.onJointPicked === "function") {
+      window.v3MovePanel.onJointPicked(jointIndex);
+      e.preventDefault();
+      return;
+    }
+    if (window.v3MoveGizmo && typeof window.v3MoveGizmo.selectJoint === "function") {
+      window.v3MoveGizmo.selectJoint(jointIndex);
+      e.preventDefault();
+      return;
+    }
     const clusterId = jointClusterId?.[jointIndex];
     const cluster =
       clusterId != null && jointClusters?.[clusterId]
@@ -4623,6 +5181,13 @@ canvas.addEventListener(
   (e) => {
     updateRayFromClientXY(e.clientX, e.clientY);
 
+    if (window.isRotateModeOn || window.isDeleteModeOn || window.isDuplicateModeOn || window.isMeasureModeOn) {
+      hidePreview?.();
+      hideLegPreview?.();
+      hideBoardPreview?.();
+      return;
+    }
+
     // 接続モード：プレビュー停止（見た目の混乱防止）
     if (window.isConnectModeOn) {
       hidePreview?.();
@@ -4646,6 +5211,11 @@ canvas.addEventListener(
 
       // 4点選択中は自動プレビューを無効化（4点選択完了時にプレビューが表示される）
       const selectedJoints4 = window.selectedJoints4 || [];
+      const placeMode = (typeof window.getBoardPlaceMode === "function" && window.getBoardPlaceMode() === "pick4") ? "pick4" : "auto";
+      if (placeMode === "pick4") {
+        if (selectedJoints4.length < 4) hideBoardPreview?.();
+        return;
+      }
       if (selectedJoints4.length > 0 && selectedJoints4.length < 4) {
         // 4点未満の選択中は自動プレビューを非表示
         hideBoardPreview?.();
@@ -4657,19 +5227,26 @@ canvas.addEventListener(
         return;
       }
 
+      const boardScreen = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        project: projectWorldToClient,
+        cameraPos: camera && camera.position,
+      };
+
       // マウス位置からワールド座標を取得
       const hit = raycaster.intersectObjects(
         [
           ...beams.map((b) => b.mesh),
           ...poles.map((p) => p.mesh),
-        ].filter(Boolean),
+        ].filter((m) => m && m.visible),
         false
       );
 
       if (hit.length > 0) {
         const worldPos = hit[0].point;
         if (typeof window.showBoardPreview === "function") {
-          window.showBoardPreview(worldPos);
+          window.showBoardPreview(worldPos, boardScreen);
         }
       } else {
         // 線分フォールバック：THREE.Ray#distanceSqToSegment でレイ-線分の最短距離の2乗と線分上最近傍点Qを取得。
@@ -4686,6 +5263,7 @@ canvas.addEventListener(
         let best = { distSq: Infinity, bestQ: null };
         for (const c of conns) {
           if (!c || c.a == null || c.b == null) continue;
+          if (c.mesh && c.mesh.visible === false) continue;
           const pa = jList[c.a];
           const pb = jList[c.b];
           if (!pa || !pb) continue;
@@ -4698,19 +5276,13 @@ canvas.addEventListener(
         }
         if (best.bestQ) {
           if (typeof window.showBoardPreview === "function") {
-            window.showBoardPreview(best.bestQ);
+            window.showBoardPreview(best.bestQ, boardScreen);
           }
+        } else if (typeof window.showBoardPreview === "function") {
+          // 壁板は面の内部に Beam/Pole が無い。画面投影で閉じた区画を拾う。
+          window.showBoardPreview(null, boardScreen);
         } else {
-          // 地面との交点を計算（水平面）
-          const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-          const intersectPoint = new THREE.Vector3();
-          if (raycaster.ray.intersectPlane(plane, intersectPoint)) {
-            if (typeof window.showBoardPreview === "function") {
-              window.showBoardPreview(intersectPoint);
-            }
-          } else {
-            hideBoardPreview?.();
-          }
+          hideBoardPreview?.();
         }
       }
       return;
@@ -4729,7 +5301,7 @@ canvas.addEventListener(
         ...beams.map((b) => b.mesh),
         ...poles.map((p) => p.mesh),
         ...jointMeshes,
-      ].filter(Boolean);
+      ].filter((m) => m && m.visible);
 
       const hit = raycaster.intersectObjects(targets, false);
       if (hit.length > 0) setHighlight?.(hit[0].object);
@@ -4763,7 +5335,6 @@ canvas.addEventListener(
       }
     }
 
-    resetHighlight?.();
     hideLegPreview?.();
     hideBoardPreview?.();
     updatePreviewWithMouse?.(e.clientX, e.clientY);
@@ -4792,6 +5363,7 @@ canvas.addEventListener(
           console.log("[board] drag detected, cancel", moveDist);
           window.__CR_BOARD_PENDING_ADD__ = false;
           window.__CR_BOARD_MOUSE_DOWN_POS__ = null;
+          window.__CR_BOARD_PENDING_J4__ = null;
           return;
         }
       }
@@ -4801,9 +5373,11 @@ canvas.addEventListener(
         console.log("[board] adding board from preview");
         window.__CR_BOARD_PENDING_ADD__ = false;
         window.__CR_BOARD_MOUSE_DOWN_POS__ = null;
+        const pendingJ4 = window.__CR_BOARD_PENDING_J4__;
+        window.__CR_BOARD_PENDING_J4__ = null;
         
         if (typeof window.addBoardFromPreview === "function") {
-          window.addBoardFromPreview();
+          window.addBoardFromPreview(pendingJ4);
         } else {
           console.warn("[board] addBoardFromPreview not found");
         }
@@ -4858,7 +5432,7 @@ window.setDeleteMode = function (on) {
   }
 
   if (window.isDeleteModeOn) {
-    el.textContent = "削除モード：削除したいラックのジョイントをクリック（ESCで終了）";
+    el.textContent = "削除モード：棚板・壁板をクリックして削除／ラックはジョイントをクリック（ESCで終了）";
     el.style.display = "block";
   } else {
     el.style.display = "none";
@@ -5041,7 +5615,11 @@ window.addEventListener("keydown", (e) => {
   btnRot.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    window.rotateActiveCluster90?.(+90);
+    if (window.isRotateModeOn && window.v3RotateMode && window.v3RotateMode.getAxis() >= 0) {
+      window.v3RotateMode.rotateBy(+90);
+    } else {
+      window.setRotateMode?.(true);
+    }
   });
 
   // 3) Rotate -90 (PNG)
@@ -5056,7 +5634,11 @@ window.addEventListener("keydown", (e) => {
   btnRotNeg.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    window.rotateActiveCluster90?.(-90);
+    if (window.isRotateModeOn && window.v3RotateMode && window.v3RotateMode.getAxis() >= 0) {
+      window.v3RotateMode.rotateBy(-90);
+    } else {
+      window.setRotateMode?.(true);
+    }
   });
 
   // =========================================================
@@ -5087,6 +5669,8 @@ if (typeof window.isDeleteModeOn === "undefined") window.isDeleteModeOn = false;
 if (!window.__CR_DELHL__) {
   window.__CR_DELHL__ = {
     activeJoint: -1,
+    activeBoard: "",
+    activeStructure: "",
     joints: new Map(),      // idx -> { colorHex, scale:{x,y,z} }
     conn: new Set(),        // mesh set
   };
@@ -5119,7 +5703,7 @@ function __crDelRestoreHighlight() {
       }
       if (bak && mesh.material?.emissive && bak.emissiveHex != null) {
         mesh.material.emissive.setHex(bak.emissiveHex);
-        mesh.material.emissiveIntensity = 0;
+        mesh.material.emissiveIntensity = (bak.emissiveIntensity != null ? bak.emissiveIntensity : 0);
       }
       if (mesh.userData) delete mesh.userData._crDelBak;
     } catch {}
@@ -5127,6 +5711,76 @@ function __crDelRestoreHighlight() {
   st.conn.clear();
 
   st.activeJoint = -1;
+  st.activeBoard = "";
+  st.activeStructure = "";
+  try { window.v3MultiSelect?.reapplyBoards?.(); } catch (e) {}
+}
+window.__crDelRestoreHighlight = __crDelRestoreHighlight;
+
+function __crDelMarkMesh(mesh) {
+  const st = window.__CR_DELHL__;
+  if (!mesh) return;
+  function markOne(target) {
+    if (!target || !target.isMesh) return;
+    if (target.userData && target.userData.v3PushrodRange) return;
+    try {
+      if (target.children && target.children.length) {
+        target.children.slice().forEach((child) => {
+          if (!child || child.name !== "__v3SelOutline") return;
+          target.remove(child);
+          try {
+            if (child.geometry && child.geometry !== target.geometry) child.geometry.dispose();
+          } catch (e) {}
+          try {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach((mat) => { try { mat && mat.dispose && mat.dispose(); } catch (e2) {} });
+          } catch (e) {}
+        });
+      }
+      if (!target.userData) target.userData = {};
+      if (!target.userData._crDelBak) {
+        target.userData._crDelBak = {
+          colorHex: (target.material?.color ? target.material.color.getHex() : null),
+          emissiveHex: (target.material?.emissive ? target.material.emissive.getHex() : null),
+          emissiveIntensity: (target.material?.emissiveIntensity != null ? target.material.emissiveIntensity : 0),
+        };
+      }
+      if (target.material?.color) target.material.color.setHex(0xef4444);
+      if (target.material?.emissive) {
+        target.material.emissive.setHex(0xef4444);
+        target.material.emissiveIntensity = 1.2;
+      }
+      st.conn.add(target);
+    } catch (e) {}
+  }
+  if (typeof mesh.traverse === "function") mesh.traverse(markOne);
+  else markOne(mesh);
+}
+
+function __crDelApplyHighlightForStructure(hit) {
+  const st = window.__CR_DELHL__;
+  if (!hit || hit.kind !== "structure" || !hit.mesh) {
+    __crDelRestoreHighlight();
+    return;
+  }
+  const key = String(hit.id || "");
+  if (st.activeStructure === key && st.conn.has(hit.mesh)) return;
+  __crDelRestoreHighlight();
+  st.activeStructure = key;
+  __crDelMarkMesh(hit.mesh);
+}
+
+function __crDelApplyHighlightForBoard(hit) {
+  const st = window.__CR_DELHL__;
+  if (!hit || !hit.mesh) {
+    __crDelRestoreHighlight();
+    return;
+  }
+  const key = hit.kind + ":" + hit.index;
+  if (st.activeBoard === key && st.conn.has(hit.mesh)) return;
+  __crDelRestoreHighlight();
+  st.activeBoard = key;
+  __crDelMarkMesh(hit.mesh);
 }
 
 function __crDelApplyHighlightForJoint(j0) {
@@ -5204,6 +5858,10 @@ function __crDelApplyHighlightForJoint(j0) {
     if (!p?.mesh) return;
     if (jointSet.has(p.a) || jointSet.has(p.b)) markConnector(p.mesh);
   });
+  if (window.v3Pushrod && typeof window.v3Pushrod.groupsForJoints === "function") {
+    const rods = window.v3Pushrod.groupsForJoints(jointSet) || [];
+    rods.forEach(function (g) { __crDelMarkMesh(g); });
+  }
 }
 
 function setDeleteMode(on) {
@@ -5215,11 +5873,17 @@ function setDeleteMode(on) {
   }
 }
 
+const __crGuideDeleteMode = window.setDeleteMode;
+window.setDeleteMode = function (on) {
+  setDeleteMode(on);
+  if (typeof __crGuideDeleteMode === "function") __crGuideDeleteMode(on);
+};
+
 // ゴミ箱ボタン：ON/OFFだけ（確認なし）
 btnDel.addEventListener("click", (ev) => {
   ev.preventDefault();
   ev.stopPropagation();
-  setDeleteMode(!window.isDeleteModeOn);
+  window.setDeleteMode(!window.isDeleteModeOn);
 });
 
 // Escでキャンセル
@@ -5252,7 +5916,22 @@ if (!window.__CR_DELETE_PICK_BOUND__) {
       e.preventDefault();
       e.stopPropagation();
 
-      const j = pickJointIndexByClientPos?.(e.clientX, e.clientY, 24);
+      const hitDel = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true, includeLeg: true });
+      if (hitDel && hitDel.kind === "structure") {
+        __crDelApplyHighlightForStructure(hitDel);
+        return;
+      }
+      if (hitDel && (hitDel.kind === "shelf" || hitDel.kind === "panel")) {
+        __crDelApplyHighlightForBoard(hitDel);
+        return;
+      }
+
+      const jFromPick = window.v3RackDelete && typeof window.v3RackDelete.jointIndexFromPick === "function"
+        ? window.v3RackDelete.jointIndexFromPick(hitDel)
+        : (hitDel && hitDel.kind === "joint" ? hitDel.index : -1);
+      const j = (typeof jFromPick === "number" && jFromPick >= 0)
+        ? jFromPick
+        : pickJointIndexByClientPos?.(e.clientX, e.clientY, 24);
       if (typeof j === "number" && j >= 0) __crDelApplyHighlightForJoint(j);
       else __crDelRestoreHighlight();
     },
@@ -5268,6 +5947,28 @@ if (!window.__CR_DELETE_PICK_BOUND__) {
 
       e.preventDefault();
       e.stopPropagation();
+
+      if (window.v3RackDelete) return;
+      const hitDel = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true });
+      if (hitDel && hitDel.kind === "structure") {
+        window.v3Structures?.remove?.(hitDel.id);
+        __crDelRestoreHighlight();
+        return;
+      }
+      if (hitDel && (hitDel.kind === "shelf" || hitDel.kind === "panel")) {
+        const kind = hitDel.kind === "shelf" ? "shelf" : "panel";
+        if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
+          window.v3CadOps.withSingleHistory("delete " + kind, function () {
+            window.deleteBoard?.(kind, hitDel.index);
+          });
+        } else {
+          window.deleteBoard?.(kind, hitDel.index);
+          window.saveHistory?.("delete " + kind);
+        }
+        window.requestEstimateRender?.("delete " + kind);
+        __crDelRestoreHighlight();
+        return;
+      }
 
       const j = pickJointIndexByClientPos?.(e.clientX, e.clientY, 24);
       if (!(typeof j === "number" && j >= 0)) return;
@@ -5289,7 +5990,8 @@ bar.appendChild(btnRot);
 bar.appendChild(btnRotNeg);
 bar.appendChild(btnDel);
 
-  document.body.appendChild(bar);
+  const westHost = document.getElementById("v3-west-tools") || document.body;
+  westHost.appendChild(bar);
 
   syncMoveBtn();
 })();
@@ -5345,21 +6047,14 @@ function applyAutoLayoutFlatFromExternal(data) {
 // lengthMm が無い古いデータでも集計できるようにする
 // =========================================
 function getBeamLengthMmSafe(beam) {
-  if (beam.lengthMm && beam.lengthMm > 0) {
-    return beam.lengthMm;
-  }
-
   const ja = joints[beam.a];
   const jb = joints[beam.b];
-  if (!ja || !jb) return 0;
-
-  const dx = ja.x - jb.x;
-  const dy = ja.y - jb.y;
-  const dz = ja.z - jb.z;
-
-  // ワールド単位＝mm なのでそのまま
-  const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  return Math.round(len);
+  if (ja && jb) {
+    if (typeof window.actualJointDistanceMm === "function") return window.actualJointDistanceMm(ja, jb);
+    return Math.hypot(ja.x - jb.x, ja.y - jb.y, ja.z - jb.z);
+  }
+  if (beam.lengthMm && beam.lengthMm > 0) return beam.lengthMm;
+  return 0;
 }
 
 // 見積関連の関数は js/features/estimate.js に移動済み
@@ -5376,7 +6071,29 @@ window.addEventListener("keydown", (e) => {
   // Ctrl+Z → Undo（js/features/history.js で処理）
   // Ctrl+Y → Redo（js/features/history.js で処理）
 
+  if (e.key === "Delete" || e.key === "Backspace") {
+    const ae = document.activeElement;
+    const tag = ae && ae.tagName ? ae.tagName.toLowerCase() : "";
+    const typing = tag === "input" || tag === "textarea" || tag === "select" || !!(ae && ae.isContentEditable);
+    const targetTyping = !!(e.target && e.target.closest && e.target.closest("input, textarea, select, [contenteditable='true']"));
+    if (typing || targetTyping) return;
+    // 複数選択中は HUD と同じ一括削除。Ctrl を押したままでも実行する。
+    if (window.v3MultiSelect && typeof window.v3MultiSelect.get === "function" && window.v3MultiSelect.get().length) {
+      e.preventDefault();
+      if (typeof window.v3MultiSelect.deleteSelected === "function") {
+        window.v3MultiSelect.deleteSelected({ confirm: false });
+      }
+      return;
+    }
+  }
+
   // Delete → 選択中ジョイント削除
+  if (e.key === "Delete" && window.v3Structures && window.v3Structures.hasSelection && window.v3Structures.hasSelection()) {
+    e.preventDefault();
+    window.v3Structures.removeSelected();
+    return;
+  }
+
   if (e.key === "Delete" && selectedJointIndex !== null) {
     deleteJoint(selectedJointIndex);
     return;
@@ -5399,84 +6116,91 @@ window.addEventListener("keyup", (e) => {
 
 // Undo/Redoボタンのイベントリスナーは js/features/history.js で設定済み
 
+function clearPlacedBoards() {
+  function wipe(list) {
+    if (!Array.isArray(list)) return;
+    list.forEach((item) => {
+      if (!item || !item.mesh) return;
+      const mesh = item.mesh;
+      if (mesh.parent) mesh.parent.remove(mesh);
+      try { mesh.geometry?.dispose?.(); } catch (e) {}
+      const mat = mesh.material;
+      if (Array.isArray(mat)) {
+        mat.forEach((x) => { try { x?.dispose?.(); } catch (e2) {} });
+      } else {
+        try { mat?.dispose?.(); } catch (e3) {}
+      }
+      item.mesh = null;
+    });
+    list.length = 0;
+  }
+  wipe(window.shelves);
+  wipe(window.panels);
+}
+
+function resetUndoHistoryToCurrent() {
+  const snap = typeof window.createSnapshot === "function" ? window.createSnapshot() : null;
+  window.history = snap ? [snap] : [];
+  window.historyIndex = snap ? 0 : -1;
+}
+
+function performNewDesign() {
+  if (window.v3WorkLayers && typeof window.v3WorkLayers.hasProtectedRack === "function" && window.v3WorkLayers.hasProtectedRack()) {
+    console.warn("[work-layers] refused reset");
+    return false;
+  }
+
+  try { hidePreview?.(); } catch (e) {}
+  try { hideLegPreview?.(); } catch (e) {}
+  try { hideBoardPreview?.(); } catch (e) {}
+  try { window.clearBoardSelection?.(); } catch (e) {}
+  try { window.v3PlacePick?.clearCandidate?.(); } catch (e) {}
+  try { window.__CR_setSelectedConnectorHighlight?.(null); } catch (e) {}
+  try {
+    window.selectedConnector = null;
+    selectedConnector = null;
+  } catch (e) {}
+
+  if (typeof clearAllDesign === "function") clearAllDesign();
+  clearPlacedBoards();
+
+  try { window.v3Measure?.loadFromSnapshot?.({ measures: [], measureUi: {} }); } catch (e) {}
+  try { window.v3WorkLayers?.loadFromSnapshot?.({}); } catch (e) {}
+  try { window.v3Structures?.clearAll?.(); } catch (e) {}
+
+  const idx = createJoint({ x: 0, y: 0, z: 0 });
+  setSelectedJoint(idx);
+  addLegIfNeeded(idx);
+  syncLegCountInput();
+
+  if (window.v3InstancePool && typeof window.v3InstancePool.sync === "function") {
+    window.v3InstancePool.sync(true);
+  }
+
+  resetUndoHistoryToCurrent();
+  if (typeof window.clearDesignFileState === "function") window.clearDesignFileState();
+  try { window.resetEstimatePriceMode?.(); } catch (e) {}
+  if (!window.__buildingAutoLayout) {
+    window.requestEstimateRender?.("after new design");
+  }
+  return true;
+}
+
+window.clearPlacedBoards = clearPlacedBoards;
+window.performNewDesign = performNewDesign;
+
 const resetBtn = document.getElementById("reset-btn");
 
 if (resetBtn) {
   resetBtn.addEventListener("click", () => {
-    if (!confirm("すべてのパーツを削除して初期状態に戻します。よろしいですか？")) {
+    if (window.isDirty) {
+      if (!confirm("未保存の変更があります。保存せずに新規作成すると現在のデザインは失われます。よろしいですか？")) {
+        return;
+      }
+    } else if (!confirm("すべてのパーツを削除して初期状態に戻します。よろしいですか？")) {
       return;
     }
-
-    if (window.callIfExists) window.callIfExists("saveHistory");
-
-    // ★ ここを修正：scene.remove → rackGroup.remove（or 親から外す）
-    jointMeshes.forEach((m) => {
-      if (!m) return;
-      const parent = m.parent;
-      if (parent) parent.remove(m);
-    });
-
-    beams.forEach((b) => {
-      if (!b.mesh) return;
-      const parent = b.mesh.parent;
-      if (parent) parent.remove(b.mesh);
-      b.mesh = null;
-    });
-
-    poles.forEach((p) => {
-      if (!p.mesh) return;
-      const parent = p.mesh.parent;
-      if (parent) parent.remove(p.mesh);
-      p.mesh = null;
-    });
-
-    legs.forEach((l) => disposeLegMesh(l));
-
-    // 棚板・壁板のメッシュ削除とデータクリア（ラックと同様にデータ＋メッシュ両方を消す）
-    if (window.shelves) {
-      window.shelves.forEach((s) => {
-        if (s && s.mesh) {
-          const par = s.mesh.parent;
-          if (par) par.remove(s.mesh);
-          s.mesh.geometry?.dispose?.();
-          const m = s.mesh.material;
-          if (Array.isArray(m)) m.forEach(x => x?.dispose?.());
-          else m?.dispose?.();
-          s.mesh = null;
-        }
-      });
-      window.shelves.length = 0;
-    }
-    if (window.panels) {
-      window.panels.forEach((p) => {
-        if (p && p.mesh) {
-          const par = p.mesh.parent;
-          if (par) par.remove(p.mesh);
-          p.mesh.geometry?.dispose?.();
-          const m = p.mesh.material;
-          if (Array.isArray(m)) m.forEach(x => x?.dispose?.());
-          else m?.dispose?.();
-          p.mesh = null;
-        }
-      });
-      window.panels.length = 0;
-    }
-
-    joints.length = 0;
-    jointMeshes.length = 0;
-    beams.length = 0;
-    poles.length = 0;
-    legs.length = 0;
-
-    const idx = createJoint({ x: 0, y: 0, z: 0 });
-    setSelectedJoint(idx);
-    addLegIfNeeded(idx);
-    syncLegCountInput();
-    if (!window.__buildingAutoLayout) {
-  window.requestEstimateRender?.("after autolayout");
-}
-
-    if (window.callIfExists) window.callIfExists("saveHistory");
+    performNewDesign();
   });
 }
 
@@ -5510,28 +6234,40 @@ function getBeamLength(b) {
   const a = joints[b.a];
   const c = joints[b.b];
   if (!a || !c) return 0;
-
-  return Math.round(
-    new THREE.Vector3(a.x, a.y, a.z).distanceTo(
-      new THREE.Vector3(c.x, c.y, c.z)
-    )
-  );
+  if (typeof window.actualJointDistanceMm === "function") return window.actualJointDistanceMm(a, c);
+  return Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z);
 }
 
 function getPoleLength(p) {
   const a = joints[p.a];
   const c = joints[p.b];
   if (!a || !c) return 0;
+  if (typeof window.actualJointDistanceMm === "function") return window.actualJointDistanceMm(a, c);
+  return Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z);
+}
 
-  return Math.round(
-    new THREE.Vector3(a.x, a.y, a.z).distanceTo(
-      new THREE.Vector3(c.x, c.y, c.z)
-    )
-  );
+function poleColorLengthMm(p) {
+  const cad = getPoleLength(p);
+  if (typeof window.getPoleColorLengthMm === "function") return window.getPoleColorLengthMm(p, cad);
+  if (typeof window.resolvePoleSkuForEstimate === "function") {
+    const resolved = window.resolvePoleSkuForEstimate(p, cad);
+    if (resolved && Number(resolved.skuMm) > 0) return Number(resolved.skuMm);
+  }
+  const stored = Number(p && p.lengthMm);
+  return stored > 0 ? stored : cad;
 }
 
 function getLengthColor(lengthMm) {
-  return LENGTH_COLOR_MAP[lengthMm] || LENGTH_COLOR_MAP.order;
+  const n = Number(lengthMm);
+  if (!Number.isFinite(n) || !LENGTH_COLOR_MAP) return (LENGTH_COLOR_MAP && LENGTH_COLOR_MAP.order) || "#7c3aed";
+  const eps = window.PRESET_LENGTH_EPS_MM || 1e-6;
+  const keys = Object.keys(LENGTH_COLOR_MAP);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (key === "order") continue;
+    if (Math.abs(Number(key) - n) <= eps) return LENGTH_COLOR_MAP[key];
+  }
+  return LENGTH_COLOR_MAP.order;
 }
 
 // 長さごとの色マップ（正本）
@@ -5797,7 +6533,7 @@ function applyLengthColoring() {
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (!mat) return;
 
-    const len = getPoleLength(p);
+    const len = poleColorLengthMm(p);
 
     if (p.isCustom) {
       applyOrderStripe(mesh, len);
@@ -5820,6 +6556,11 @@ function applyLengthColoring() {
       mat.needsUpdate = true;
     }
   });
+
+  if (window.v3InstancePool) {
+    if (typeof window.v3InstancePool.note === "function") window.v3InstancePool.note();
+    if (typeof window.v3InstancePool.sync === "function") window.v3InstancePool.sync(true);
+  }
 
   // ===== ★ここが「末尾」：色が維持されているかの最終確認 =====
   setTimeout(() => {
@@ -6087,7 +6828,7 @@ function panCamera(deltaX, deltaY) {
   const height = 2 * targetDistance * Math.tan((camera.fov * Math.PI) / 360);
 
   const panX = (deltaX / window.viewEl.clientWidth) * height * panSpeed;
-  const panY = (deltaY / window.innerHeight) * height * panSpeed;
+  const panY = (deltaY / Math.max(1, window.viewEl.clientHeight)) * height * panSpeed;
 
   const pan = new THREE.Vector3();
   const xAxis = new THREE.Vector3(1, 0, 0);
@@ -6156,6 +6897,7 @@ function setCameraPresetView(mode) {
   controls.target.copy(target);
   controls.update();
 }
+window.setCameraPresetView = setCameraPresetView;
 
 // ビューブロックのアクティブ面を更新
 function updateViewCubeActive(mode) {
@@ -6206,21 +6948,36 @@ if (window.history.length === 0 && window.historyIndex < 0) {
   if (window.callIfExists) window.callIfExists("saveHistory");
 }
 
+let _v3LastCamX = NaN;
+let _v3LastCamY = NaN;
+let _v3LastCamZ = NaN;
+let _v3LastCamQx = NaN;
+
 function animate() {
   requestAnimationFrame(animate);
 
   controls.update();
 
-  // ★ 背景写真時の目線固定補正
-  if (typeof window.correctBackgroundEyeLevel === "function") {
-    window.correctBackgroundEyeLevel();
+  const camMoved =
+    camera.position.x !== _v3LastCamX ||
+    camera.position.y !== _v3LastCamY ||
+    camera.position.z !== _v3LastCamZ ||
+    camera.quaternion.x !== _v3LastCamQx;
+  if (camMoved) {
+    _v3LastCamX = camera.position.x;
+    _v3LastCamY = camera.position.y;
+    _v3LastCamZ = camera.position.z;
+    _v3LastCamQx = camera.quaternion.x;
+    if (typeof window.correctBackgroundEyeLevel === "function") {
+      window.correctBackgroundEyeLevel();
+    }
+    syncViewCubeWithCamera();
+    updateGridVisibilityByDistance();
   }
 
-  // ★ カメラの向きとキューブを同期
-  syncViewCubeWithCamera();
-
-  // ★ カメラ距離に応じてグリッドを自動切り替え
-  updateGridVisibilityByDistance();
+  if (window.v3InstancePool && typeof window.v3InstancePool.sync === "function") {
+    window.v3InstancePool.sync(true);
+  }
 
   renderer.render(scene, camera);
 }
@@ -6229,8 +6986,10 @@ animate();
 
 
 window.addEventListener("resize", () => {
-  const width = window.viewEl.clientWidth;
-  const height = window.innerHeight;
+  const el = window.viewEl;
+  if (!el) return;
+  const width = Math.max(1, el.clientWidth);
+  const height = Math.max(1, el.clientHeight);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   renderer.setSize(width, height);
@@ -6242,6 +7001,17 @@ window.addEventListener("resize", () => {
 
 // 既存デザインを全部消す
 function clearAllDesign() {
+  if (window.v3WorkLayers && typeof window.v3WorkLayers.hasProtectedRack === "function" && window.v3WorkLayers.hasProtectedRack()) {
+    console.warn("[work-layers] refused clear");
+    return;
+  }
+  try { window.clearBoardSelection?.(); } catch (e) {}
+  try {
+    const n = Array.isArray(joints) ? joints.length : 0;
+    window.remapBoardsForJointIndexMap?.(new Array(Math.max(n, 1)).fill(-1));
+  } catch (e) {
+    console.warn("[clearAllDesign] board j4 drop failed", e);
+  }
   jointMeshes.forEach((m, idx) => {
     if (!m) return;
     disposeJointMeshByIndex(idx);
@@ -6255,7 +7025,12 @@ function clearAllDesign() {
   beams.length       = 0;
   poles.length       = 0;
   legs.length        = 0;
+  if (window.v3InstancePool && typeof window.v3InstancePool.clear === "function") {
+    window.v3InstancePool.clear();
+  }
+  try { window.v3MeasureProduct?.clearPins?.(); } catch (e) {}
 }
+window.clearAllDesign = clearAllDesign;
 
 
 // 自動レイアウト関連の関数は js/features/autolayout.js に移動済み
@@ -6405,9 +7180,19 @@ function getSelectedConnectorInfo() {
 }
 
 function applyMaterialToConnector(type, index, mat) {
-  const m = typeof window.coerceSelectableMaterial === "function"
-    ? window.coerceSelectableMaterial(mat || "IRON")
+  if (window.v3WorkLayers && typeof window.v3WorkLayers.canEditItem === "function" && !window.v3WorkLayers.canEditItem(type, index)) {
+    console.warn("[work-layers] refused material edit");
+    return false;
+  }
+  const m = typeof window.normalizeMaterial === "function"
+    ? window.normalizeMaterial(mat || "IRON")
     : normalizeMaterial(mat || "IRON");
+  if (window.v3BsStock && typeof window.v3BsStock.gateConvertItems === "function") {
+    const list = type === "beam" ? window.beams : type === "pole" ? window.poles : null;
+    const item = list && list[index];
+    const gate = window.v3BsStock.gateConvertItems(type, item ? [item] : [], m);
+    if (!gate || gate.ok === false) return false;
+  }
 
   if (type === "beam") {
     const b = window.beams?.[index];
@@ -6429,9 +7214,22 @@ function applyMaterialToConnector(type, index, mat) {
 }
 
 function applyMaterialToAllOfType(type, mat) {
-  const m = typeof window.coerceSelectableMaterial === "function"
-    ? window.coerceSelectableMaterial(mat || "IRON")
+  const list = type === "beam" ? window.beams : type === "pole" ? window.poles : null;
+  if (list && window.v3WorkLayers && typeof window.v3WorkLayers.canEditItem === "function") {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && !window.v3WorkLayers.canEditItem(type, i)) {
+        console.warn("[work-layers] refused material edit");
+        return false;
+      }
+    }
+  }
+  const m = typeof window.normalizeMaterial === "function"
+    ? window.normalizeMaterial(mat || "IRON")
     : normalizeMaterial(mat || "IRON");
+  if (window.v3BsStock && typeof window.v3BsStock.gateConvertItems === "function") {
+    const gate = window.v3BsStock.gateConvertItems(type, list || [], m);
+    if (!gate || gate.ok === false) return false;
+  }
 
   if (type === "beam" && Array.isArray(window.beams)) {
     for (const b of window.beams) {
@@ -6458,6 +7256,7 @@ function afterMaterialChange(reason) {
   // 見積・3D見た目を最終状態へ（D1）
   try { calcAndRenderEstimate?.(); } catch (_) {}
   try { window.reapplyConnectorVisuals?.(reason || "material change"); } catch (_) {}
+  try { window.v3BsStock?.refreshUi?.(); } catch (_) {}
 }
 
 function initMaterialApplyButtonsUI() {
@@ -6474,8 +7273,8 @@ function initMaterialApplyButtonsUI() {
 
   function currentMatFromUI() {
     const raw = selMat.value || window.__CR_CURRENT_MATERIAL__ || "IRON";
-    return typeof window.coerceSelectableMaterial === "function"
-      ? window.coerceSelectableMaterial(raw)
+    return typeof window.normalizeMaterial === "function"
+      ? window.normalizeMaterial(raw)
       : normalizeMaterial(raw);
   }
 
@@ -6579,21 +7378,32 @@ function initMaterialApplyButtonsUI() {
   const hint = document.getElementById("drawing-hint");
   if (!btn) return;
 
-  const DRAWING_URL = "./drawing.html";
+  const DRAWING_URL = "./drawing.html?v=20261203-v320";
+  const HANDOFF = window.v3DrawingHandoff || null;
+  const WINDOW_NAME = (HANDOFF && HANDOFF.WINDOW_NAME) || "CubeRackDrawing";
 
   let drawingWin = null;
   let drawingReady = false;
   let lastSentHash = "";
+  let drawingSeq = 0;
+  let pendingRequestId = "";
+  let appliedRequestId = "";
+  let sendTimer = null;
 
-  function setHint(text) {
-    if (hint) hint.textContent = text;
+  function setHint(text, isError) {
+    if (!hint) return;
+    hint.textContent = text;
+    hint.classList.toggle("is-error", !!isError);
   }
 
   // 送信用に「クローン可能なJSON」だけを抽出する（mesh / 関数 / THREEオブジェクトを除去）
   function buildDrawingPayload() {
     function toPlainJoint(j) {
       if (!j) return null;
-      return { x: Number(j.x) || 0, y: Number(j.y) || 0, z: Number(j.z) || 0 };
+      const out = { x: Number(j.x) || 0, y: Number(j.y) || 0, z: Number(j.z) || 0 };
+      if (j.material) out.material = j.material;
+      if (j.pushrodType === "S" || j.pushrodType === "L") out.pushrodType = j.pushrodType;
+      return out;
     }
 
     // Beam と Pole は同じ構造なので統合
@@ -6605,9 +7415,17 @@ function initMaterialApplyButtonsUI() {
 
       const out = { a: A, b: B };
       if (typeof c.lengthMm === "number") out.lengthMm = c.lengthMm;
+      const isPole = c.type === "pole" || (window.poles && window.poles.indexOf(c) >= 0);
+      const colorLen = isPole
+        ? (typeof window.getPoleColorLengthMm === "function"
+          ? window.getPoleColorLengthMm(c, typeof window.getPoleLength === "function" ? window.getPoleLength(c) : c.lengthMm)
+          : (Number(c.lengthMm) > 0 ? Number(c.lengthMm) : (typeof window.getPoleLength === "function" ? window.getPoleLength(c) : 0)))
+        : (typeof window.getBeamLength === "function" ? window.getBeamLength(c) : Number(c.lengthMm));
+      if (Number.isFinite(colorLen) && colorLen > 0) out.colorLengthMm = colorLen;
       if (typeof c.axis === "string") out.axis = c.axis;
       if (typeof c.isOrder === "boolean") out.isOrder = c.isOrder;
       if (typeof c.isCustom === "boolean") out.isCustom = c.isCustom;
+      if (c.material) out.material = c.material;
       return out;
     }
 
@@ -6635,20 +7453,47 @@ function initMaterialApplyButtonsUI() {
         0;
 
       if (len > 0) out.lengthMm = len;
+      if (lg.material) out.material = lg.material;
+      if (window.v3LevelingFoot && window.v3LevelingFoot.isLeveling(lg)) {
+        out.footKind = "leveling";
+        out.footBCount = window.v3LevelingFoot.bCount(lg);
+      }
       return out;
     }
+
+    try {
+      if (window.v3DrawingCapture && typeof window.v3DrawingCapture.syncDrawingSource === "function") {
+        window.v3DrawingCapture.syncDrawingSource();
+      } else if (window.v3ProductDraw && typeof window.v3ProductDraw.applyNow === "function") {
+        window.v3ProductDraw.applyNow();
+      }
+    } catch (eSync) {}
 
     const srcJoints = (typeof joints !== "undefined" ? joints : (window.joints || []));
     const srcBeams  = (typeof beams  !== "undefined" ? beams  : (window.beams  || []));
     const srcPoles  = (typeof poles  !== "undefined" ? poles  : (window.poles  || []));
     const srcLegs   = (typeof legs   !== "undefined" ? legs   : (window.legs   || []));
 
-    return {
+    const base = {
       joints: Array.isArray(srcJoints) ? srcJoints.map(toPlainJoint) : [],
       beams:  Array.isArray(srcBeams)  ? srcBeams.map(toPlainConnector).filter(Boolean) : [],
       poles:  Array.isArray(srcPoles)  ? srcPoles.map(toPlainConnector).filter(Boolean) : [],
       legs:   Array.isArray(srcLegs)   ? srcLegs.map(toPlainLeg).filter(Boolean)  : [],
     };
+    try {
+      if (typeof window.v3BuildDrawingExtras === "function") {
+        const extra = window.v3BuildDrawingExtras();
+        if (extra && typeof extra === "object") {
+          Object.keys(extra).forEach(function (k) { base[k] = extra[k]; });
+        }
+      }
+    } catch (err) {
+      console.warn("[drawing] extras failed", err);
+    }
+    if (window.v3DrawingDocumentCache && typeof window.v3DrawingDocumentCache === "object") {
+      base.drawingDocument = window.v3DrawingDocumentCache;
+    }
+    return base;
   }
 
   // グローバルに公開
@@ -6663,37 +7508,169 @@ function initMaterialApplyButtonsUI() {
     }
   }
 
-  function openOrFocusDrawing() {
-    if (drawingWin && !drawingWin.closed) {
-      drawingWin.focus();
-      return true;
-    }
-
-    drawingReady = false;
-    drawingWin = window.open(DRAWING_URL, "CubeRackDrawing", "width=1200,height=820");
-    if (!drawingWin) {
-      setHint("ポップアップがブロックされています。許可してもう一度押してください。");
-      return false;
-    }
-    setHint("図面ウィンドウ起動中…");
-    return true;
+  function makeRequestId() {
+    drawingSeq += 1;
+    return "drw-" + Date.now() + "-" + drawingSeq;
   }
 
-  function sendToDrawing(force = false) {
-    if (!drawingWin || drawingWin.closed) return;
-    if (!drawingReady) return;
+  function drawingUrlFor(requestId) {
+    const sep = DRAWING_URL.indexOf("?") >= 0 ? "&" : "?";
+    return DRAWING_URL + sep + "req=" + encodeURIComponent(requestId);
+  }
 
-    const payload = buildDrawingPayload();
-    const h = safeHash(payload);
-    if (!force && h === lastSentHash) return;
-    lastSentHash = h;
-
-    try {
-      drawingWin.postMessage({ type: "CUBERACK_DRAWING_DATA", payload }, "*");
-      setHint("図面に送信しました。");
-    } catch {
-      setHint("図面への送信に失敗しました。");
+  function stampAndStore(payload, requestId, generatedAt) {
+    let stamped = payload;
+    if (HANDOFF && typeof HANDOFF.stampPayload === "function") {
+      stamped = HANDOFF.stampPayload(payload, requestId, generatedAt);
+    } else {
+      payload.requestId = requestId;
+      payload.generatedAt = generatedAt;
+      payload.meta = payload.meta && typeof payload.meta === "object" ? payload.meta : {};
+      payload.meta.requestId = requestId;
+      payload.meta.generatedAt = generatedAt;
+      stamped = payload;
     }
+    if (HANDOFF && typeof HANDOFF.writeHandoff === "function") {
+      HANDOFF.writeHandoff(window.localStorage, stamped, requestId, generatedAt);
+    } else {
+      try {
+        localStorage.setItem("__cr_drawing_handoff", JSON.stringify({
+          requestId: requestId,
+          generatedAt: generatedAt,
+          payload: stamped,
+        }));
+      } catch (e) {}
+      try { localStorage.removeItem("__cr_drawing_payload"); } catch (e2) {}
+    }
+    return stamped;
+  }
+
+  function broadcastReload(requestId, generatedAt) {
+    const url = drawingUrlFor(requestId);
+    try {
+      const ch = window.__crDrawChannel || new BroadcastChannel("cuberack-drawing");
+      ch.postMessage({
+        type: "CUBERACK_DRAWING_RELOAD",
+        requestId: requestId,
+        generatedAt: generatedAt,
+        url: url,
+      });
+    } catch (e) {}
+  }
+
+  function navigateDrawingWindow(win, url) {
+    if (!win) return false;
+    try {
+      win.location.replace(url);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function openDrawingWindow(requestId) {
+    const url = drawingUrlFor(requestId);
+    const prev = (drawingWin && !drawingWin.closed) ? drawingWin : null;
+    if (prev) {
+      drawingReady = false;
+      if (navigateDrawingWindow(prev, url)) {
+        try { prev.focus(); } catch (eF) {}
+        drawingWin = prev;
+        setHint("図面ウィンドウへ最新データを渡しています…");
+        return prev;
+      }
+    }
+    let win = null;
+    try {
+      win = window.open(url, WINDOW_NAME, "width=1200,height=820");
+    } catch (e) {
+      win = null;
+    }
+    if (!win && prev) {
+      drawingWin = prev;
+      drawingReady = false;
+      navigateDrawingWindow(prev, url);
+      try { prev.focus(); } catch (e2) {}
+      setHint("図面ウィンドウへ最新データを渡しています…");
+      return prev;
+    }
+    if (!win) {
+      setHint("ポップアップがブロックされています。ブラウザでこのサイトのポップアップを許可してから、もう一度「図面を開く」を押してください。古い図面は表示しません。", true);
+      return null;
+    }
+    drawingWin = win;
+    drawingReady = false;
+    try {
+      const href = String((win.location && win.location.href) || "");
+      if (href && href.indexOf("req=" + encodeURIComponent(requestId)) < 0) {
+        navigateDrawingWindow(win, url);
+      }
+    } catch (eNav) {}
+    try { win.focus(); } catch (e3) {}
+    setHint("図面ウィンドウへ最新データを渡しています…");
+    return win;
+  }
+
+  function postEnvelope(payload, requestId, generatedAt) {
+    if (!drawingWin || drawingWin.closed) return false;
+    try {
+      drawingWin.postMessage({
+        type: "CUBERACK_DRAWING_DATA",
+        requestId: requestId,
+        generatedAt: generatedAt,
+        payload: payload,
+      }, "*");
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function sendPrepared(payload, requestId, generatedAt, force) {
+    const h = safeHash({ requestId: requestId, generatedAt: generatedAt, joints: payload && payload.joints });
+    if (!force && h === lastSentHash && appliedRequestId === requestId) return;
+    lastSentHash = h;
+    const ok = postEnvelope(payload, requestId, generatedAt);
+    if (!ok) setHint("図面への送信に失敗しました。", true);
+  }
+
+  function beginHandoff() {
+    const requestId = makeRequestId();
+    const generatedAt = Date.now();
+    pendingRequestId = requestId;
+    appliedRequestId = "";
+    drawingReady = false;
+    const payload = stampAndStore(buildDrawingPayload(), requestId, generatedAt);
+    broadcastReload(requestId, generatedAt);
+    if (!openDrawingWindow(requestId)) return false;
+
+    if (sendTimer) clearInterval(sendTimer);
+    const t0 = Date.now();
+    sendTimer = setInterval(function () {
+      if (!drawingWin || drawingWin.closed) {
+        clearInterval(sendTimer);
+        sendTimer = null;
+        if (appliedRequestId !== requestId) {
+          setHint("図面ウィンドウが閉じられました。最新データは渡っていません。", true);
+        }
+        return;
+      }
+      if (appliedRequestId === requestId) {
+        clearInterval(sendTimer);
+        sendTimer = null;
+        setHint("図面に最新データを表示しました。");
+        return;
+      }
+      if (drawingReady || Date.now() - t0 > 250) {
+        sendPrepared(payload, requestId, generatedAt, true);
+      }
+      if (Date.now() - t0 > 8000) {
+        clearInterval(sendTimer);
+        sendTimer = null;
+        setHint("最新の図面データを渡せませんでした。ポップアップ許可を確認して、もう一度「図面を開く」を押してください。古い図面は使いません。", true);
+      }
+    }, 200);
+    return true;
   }
 
   window.addEventListener("message", (ev) => {
@@ -6702,38 +7679,40 @@ function initMaterialApplyButtonsUI() {
 
     if (msg.type === "CUBERACK_DRAWING_READY") {
       drawingReady = true;
-      setHint("図面が準備できました。データ送信中…");
-      sendToDrawing(true);
+      if (pendingRequestId && appliedRequestId !== pendingRequestId) {
+        setHint("図面が準備できました。最新データを送信中…");
+      }
+    }
+    if (msg.type === "CUBERACK_DRAWING_APPLIED") {
+      const id = msg.requestId ? String(msg.requestId) : "";
+      if (id && id === pendingRequestId) {
+        appliedRequestId = id;
+        drawingReady = true;
+        setHint("図面に最新データを表示しました。");
+        if (sendTimer) {
+          clearInterval(sendTimer);
+          sendTimer = null;
+        }
+      }
     }
   });
 
   btn.addEventListener("click", () => {
-    if (!openOrFocusDrawing()) return;
-
-    const t0 = Date.now();
-    const timer = setInterval(() => {
-      if (!drawingWin || drawingWin.closed) { clearInterval(timer); return; }
-      if (drawingReady) {
-        sendToDrawing(true);
-        clearInterval(timer);
-        return;
-      }
-      if (Date.now() - t0 > 5000) {
-        setHint("図面が準備できません（drawing.js読込/エラーの可能性）");
-        clearInterval(timer);
-      }
-    }, 200);
+    beginHandoff();
   });
 
   function refreshEnabledState() {
     const ok = (window.joints && window.joints.length > 0);
     btn.disabled = !ok;
-    setHint(ok ? "図面を開いて出力できます。" : "データ準備中…");
+    if (!ok) setHint("データ準備中…");
+    else if (appliedRequestId && appliedRequestId === pendingRequestId) setHint("図面に最新データを表示しました。");
+    else setHint("図面を開いて出力できます。");
   }
 
   refreshEnabledState();
   window.__CR_refreshDrawingButton = refreshEnabledState;
-  window.__CR_sendDrawingNow = () => sendToDrawing(true);
+  window.__CR_sendDrawingNow = function () { beginHandoff(); };
+  window.__CR_openDrawingNow = function () { return beginHandoff(); };
 })();
 
 // =========================================================

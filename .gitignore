@@ -1,2 +1,11 @@
 # Local Netlify folder
 .netlify
+
+# Local-only backups and development artifacts (never publish)
+_local_backup/
+_backup/
+_verify/
+_drawing_samples/
+_v3_phase11_test_data/
+__LATEST__README.txt
+20261203-shelf-drawing/

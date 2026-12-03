@@ -319,7 +319,12 @@ function showGroundRing() {
 
     window.groundRingMesh = new THREE.Mesh(ringGeometry, ringMaterial);
     window.groundRingMesh.rotation.x = -Math.PI / 2;
-    window.groundRingMesh.position.y = 0.1;
+    const floorY = (typeof window.getProductFloorYMm === "function")
+      ? Number(window.getProductFloorYMm())
+      : ((typeof window.getFloorYFromBottomJointMm === "function")
+        ? Number(window.getFloorYFromBottomJointMm(0))
+        : -22);
+    window.groundRingMesh.position.y = (Number.isFinite(floorY) ? floorY : -22) + 0.1;
     window.groundRingMesh.renderOrder = -1;
 
     if (window.rackGroup) {

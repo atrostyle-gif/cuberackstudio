@@ -11,15 +11,51 @@
   // = 2*2.0 + 2*18.35 = 4.0 + 36.7 = 40.7 mm
   const OUTER_OFFSET = 2 * SIDE_CAP_THICKNESS + 2 * JOINT_BALL_DIAMETER; // 40.7 mm
 
-  // 固定物理寸法（垂直方向・確定値）
-  const V_JB_JC = 18.0;   // 高さ方向ジョイント厚（JOINTBALL）
-  const V_LEG = 12.9;      // LEG（脚）厚み
-  const V_TC = 2.2;        // TC（トップキャップ）厚み
+  // 固定物理寸法（垂直方向・製品実測 2026-10-27）
+  // 正本: HEIGHT_DIMENSION_REPORT.md
+  const HEIGHT_MODEL_VERSION = "v31-m109";
+  const V_JB_BODY = 18.2;  // JB（Body＋Cap）実測全高
+  const V_JB_FIT = 0.2;    // JB底部への Pole 嵌合
+  const V_JB_JC = 18.0;    // 組付け有効高さ = 18.2 − 0.2
+  const V_JB_HALF = 9.1;   // 18.2 / 2。ジョイント中心〜外形端
+  const V_LEG = 12.9;      // LEG＋LegBoss 組付け追加高さ（実測。31.1 − 18.2）
+  const V_TC = 2.2;        // TopCap 追加高さ（20.4 − 18.2）
+  const V_FLOOR_TO_JB_CENTER = V_LEG + V_JB_HALF; // 22.0
+  const V_LEG_JB_STACK = V_LEG + V_JB_BODY;       // 31.1
+  const POLE_PITCH_EPS_MM = 0.05;
+  const POLE_CAD_MODULE_MM = 109;
+  // 新規配置の CAD 中心間。POLE200 基準 100 サイズあたり 109mm。
+  // POLE50 は 0.5 モジュール（54.5）。Custom は含めない（丸めない）。
+  const POLE_CAD_PITCH_TABLE = {
+    50: 54.5,
+    100: 109,
+    200: 218,
+    300: 327,
+    400: 436,
+    500: 545,
+    600: 654,
+    800: 872,
+  };
+  // 既存 V3.1 (v31-h1) の実測ピッチ。SKU 復元専用。座標は書き換えない。
+  const POLE_CAD_PITCH_LEGACY_V31H1 = {
+    50: 54.3,
+    100: 108.8,
+    600: 654.7,
+  };
+  const POLE_CENTER_PITCH_TABLE = POLE_CAD_PITCH_TABLE;
 
-  // 垂直定数 getter（estimate.js / drawing.js から参照用）
+  // 垂直定数 getter（estimate.js / drawing.js / 測定から参照）
+  window.HEIGHT_MODEL_VERSION = HEIGHT_MODEL_VERSION;
+  window.getHeightModelVersion = () => HEIGHT_MODEL_VERSION;
   window.getLegHeightMm = () => V_LEG;
   window.getTopCapHeightMm = () => V_TC;
   window.getVerticalJointThicknessMm = () => V_JB_JC;
+  window.getVerticalJbHeightMm = () => V_JB_BODY;
+  window.getVerticalJbHalfMm = () => V_JB_HALF;
+  window.getVerticalJbFitMm = () => V_JB_FIT;
+  window.getFloorToBottomJbCenterMm = () => V_FLOOR_TO_JB_CENTER;
+  window.getLegJbStackMm = () => V_LEG_JB_STACK;
+  window.POLE_CAD_MODULE_MM = POLE_CAD_MODULE_MM;
 
   // Beam 名目長さ → 実効長（ジョイント間に効く長さ）テーブル
   const BEAM_EFFECTIVE_LENGTH_TABLE = {
@@ -28,6 +64,7 @@
     200: 200.0,
     300: 309.2,
     400: 418.3,
+    500: 527.6,
     600: 636.7,
     800: 855.1,
   };
@@ -39,6 +76,7 @@
 
   // POLE 名目長さ → 実効長（図面値）テーブル
   const POLE_EFFECTIVE_LENGTH_TABLE = {
+    50: 36.3,
     100: 90.8,
     200: 200.0,
     300: 309.2,
@@ -306,59 +344,336 @@
     return nominal;
   };
 
+  function listedPoleCadPitch(nominalMm) {
+    const nominal = Number(nominalMm);
+    if (!Number.isFinite(nominal) || nominal <= 0) return null;
+    if (Object.prototype.hasOwnProperty.call(POLE_CAD_PITCH_TABLE, String(nominal))) {
+      return POLE_CAD_PITCH_TABLE[nominal];
+    }
+    if (POLE_CAD_PITCH_TABLE[nominal]) return POLE_CAD_PITCH_TABLE[nominal];
+    return null;
+  }
+
+  function listedPoleEffective(nominalMm) {
+    const nominal = Number(nominalMm);
+    if (!Number.isFinite(nominal) || nominal <= 0) return null;
+    if (Object.prototype.hasOwnProperty.call(POLE_EFFECTIVE_LENGTH_TABLE, String(nominal))) {
+      return POLE_EFFECTIVE_LENGTH_TABLE[nominal];
+    }
+    if (POLE_EFFECTIVE_LENGTH_TABLE[nominal]) return POLE_EFFECTIVE_LENGTH_TABLE[nominal];
+    return null;
+  }
+
   /**
-   * 外形高さ（床面〜最上面：LEGとTCを含む）
-   * 公式: H_outer = Σ(L_i) + (N+1) × D + LEG + TC
-   * 構成: LEG + D + POLE + D + TC (N=1の場合)
-   * @param {number[]} poleNominalsMm - POLEの名目長さ（mm）の配列
-   * @returns {number} 外形高さ（mm）
+   * POLE 名目（SKU）→ CAD 中心間ピッチ。
+   * 規格 50〜800 は 109mm モジュール（50 は 0.5 モジュール）。Custom は丸めない。
+   */
+  window.getPoleCenterPitchMm = function getPoleCenterPitchMm(nominalMm) {
+    const nominal = Number(nominalMm);
+    if (!Number.isFinite(nominal) || nominal <= 0) return 0;
+    const pitch = listedPoleCadPitch(nominal);
+    return pitch != null ? pitch : nominal;
+  };
+
+  window.getPoleCadMmFromSku = function getPoleCadMmFromSku(skuMm) {
+    return window.getPoleCenterPitchMm(skuMm);
+  };
+
+  /**
+   * CAD 中心間 → SKU。
+   * 109モジュール → v31-h1 実測 → 旧 SKU=CAD の順。Custom/未知は丸めない。
+   */
+  window.getPoleSkuFromCadMm = function getPoleSkuFromCadMm(cadMm) {
+    const d = Number(cadMm);
+    if (!Number.isFinite(d) || d <= 0) return 0;
+    const modKeys = Object.keys(POLE_CAD_PITCH_TABLE);
+    for (let i = 0; i < modKeys.length; i++) {
+      const sku = Number(modKeys[i]);
+      if (Math.abs(d - POLE_CAD_PITCH_TABLE[sku]) <= POLE_PITCH_EPS_MM) return sku;
+    }
+    const legacyKeys = Object.keys(POLE_CAD_PITCH_LEGACY_V31H1);
+    for (let i = 0; i < legacyKeys.length; i++) {
+      const sku = Number(legacyKeys[i]);
+      if (Math.abs(d - POLE_CAD_PITCH_LEGACY_V31H1[sku]) <= POLE_PITCH_EPS_MM) return sku;
+    }
+    const presets = poleSkuPresets();
+    for (let i = 0; i < presets.length; i++) {
+      const sku = Number(presets[i]);
+      if (Math.abs(d - sku) <= POLE_PITCH_EPS_MM) return sku;
+    }
+    return d;
+  };
+
+  /** 部品表示用の図面有効長。未掲載 SKU（Custom）は補間せずそのまま。 */
+  window.getPoleProductLengthMm = function getPoleProductLengthMm(skuMm) {
+    const sku = Number(skuMm);
+    if (!Number.isFinite(sku) || sku <= 0) return 0;
+    const listed = listedPoleEffective(sku);
+    return listed != null ? listed : sku;
+  };
+
+  const POLE_SKU_PRESETS = [50, 100, 200, 300, 400, 500, 600, 800];
+
+  function poleSkuPresets() {
+    const list = window.POLE_LENGTH_OPTIONS;
+    return (Array.isArray(list) && list.length) ? list : POLE_SKU_PRESETS;
+  }
+
+  function isPoleSkuPreset(len) {
+    const n = Number(len);
+    if (!Number.isFinite(n) || n <= 0) return false;
+    const presets = poleSkuPresets();
+    if (typeof window.isPresetLengthMm === "function") return window.isPresetLengthMm(n, presets);
+    for (let i = 0; i < presets.length; i++) {
+      if (Math.abs(Number(presets[i]) - n) <= 1e-6) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 見積・BOM 用の Pole SKU。CAD 座標は使わず製品番号を返す。
+   * Custom は規格へ丸めない。
+   */
+  window.resolvePoleSkuForEstimate = function resolvePoleSkuForEstimate(pole, cadMm) {
+    const p = pole && typeof pole === "object" ? pole : {};
+    if (p.isCustom && p.customLength != null && Number(p.customLength) > 0) {
+      return { skuMm: Number(p.customLength), custom: true };
+    }
+    const stored = Number(p.lengthMm);
+    if (stored > 0 && isPoleSkuPreset(stored)) {
+      return { skuMm: stored, custom: false };
+    }
+    const cad = Number(cadMm);
+    let mapped = stored;
+    if (typeof window.getPoleSkuFromCadMm === "function" && Number.isFinite(cad) && cad > 0) {
+      mapped = window.getPoleSkuFromCadMm(cad);
+    } else if (!(mapped > 0) && Number.isFinite(cad) && cad > 0) {
+      mapped = cad;
+    }
+    if (mapped > 0 && isPoleSkuPreset(mapped)) {
+      return { skuMm: mapped, custom: false };
+    }
+    const customLen = Number(p.customLength);
+    const skuMm = (Number.isFinite(customLen) && customLen > 0)
+      ? customLen
+      : (mapped > 0 ? mapped : cad);
+    return { skuMm: skuMm, custom: true };
+  };
+
+  /**
+   * カラーチャート用の Pole 長さ。CAD 中心間ではなく製品 SKU。
+   * Custom は規格へ丸めない。
+   */
+  window.getPoleColorLengthMm = function getPoleColorLengthMm(pole, cadMm) {
+    const resolved = window.resolvePoleSkuForEstimate(pole, cadMm);
+    if (resolved && Number(resolved.skuMm) > 0) return Number(resolved.skuMm);
+    const stored = Number(pole && pole.lengthMm);
+    if (stored > 0) return stored;
+    const cad = Number(cadMm);
+    return cad > 0 ? cad : 0;
+  };
+
+  function poleProductGapMm(skuMm) {
+    const sku = Number(skuMm);
+    if (!Number.isFinite(sku) || sku <= 0) return 0;
+    const listed = listedPoleEffective(sku);
+    if (listed != null) return listed - V_JB_FIT;
+    return sku;
+  }
+
+  /**
+   * 外形高さ（床〜TopCap）。製品実寸。
+   * H = LEG 12.9 + (N+1)×JB 18.2 + Σ(図面有効長 − 0.2) + TopCap 2.2
+   * 未掲載 SKU（Custom）は有効長を補間せず、その数値をギャップとして使う。
    */
   window.calcPoleOuterHeightMm = function calcPoleOuterHeightMm(poleNominalsMm) {
-    const D = V_JB_JC; // 18.1 mm
-    const effs = (Array.isArray(poleNominalsMm) ? poleNominalsMm : []).map(nominal => {
-      return window.getPoleEffectiveLengthMm(nominal);
-    }).filter(len => len > 0);
-    
-    const N = effs.length;
-    if (N === 0) return 0;
-
-    const sum = effs.reduce((s, v) => s + v, 0);
-    // 外形高さ = Σ(L_i) + (N+1) × D + LEG + TC
-    // N=1の場合: LEG + 2D + pole + TC = 12.8 + 36.2 + 200 + 2.25 = 251.25
-    const outerHeight = sum + (N + 1) * D + V_LEG + V_TC;
-
-    if (window.__CR_DBG_DIM__) {
-      console.log(`[dim-utils] calcPoleOuterHeightMm: N=${N}, sum=${sum.toFixed(2)}, D=${D}, LEG=${V_LEG}, TC=${V_TC}, result=${outerHeight.toFixed(2)}`);
+    const gaps = (Array.isArray(poleNominalsMm) ? poleNominalsMm : [])
+      .map(function (nominal) { return poleProductGapMm(nominal); })
+      .filter(function (len) { return len > 0; });
+    const N = gaps.length;
+    // N=0: 単独JB段。床側 LEG・天側 TopCap は summarize / hasLeg・hasTopCap 側で加減する。
+    // H = LEG 12.9 + JB 18.2 + TopCap 2.2 = 33.3（標準脚・TopCap付き）
+    if (N === 0) {
+      const outerHeight0 = V_LEG + V_JB_BODY + V_TC;
+      if (window.__CR_DBG_DIM__) {
+        console.log("[dim-utils] calcPoleOuterHeightMm: N=0 (single JB stack), result=" + outerHeight0);
+      }
+      return outerHeight0;
     }
-
+    const sum = gaps.reduce(function (s, v) { return s + v; }, 0);
+    const outerHeight = V_LEG + (N + 1) * V_JB_BODY + sum + V_TC;
+    if (window.__CR_DBG_DIM__) {
+      console.log("[dim-utils] calcPoleOuterHeightMm: N=" + N + ", sum=" + sum + ", result=" + outerHeight);
+    }
     return outerHeight;
   };
 
   /**
-   * 芯々高さ（最下端ジョイント中心〜最上端ジョイント中心）
-   * 公式: H_c2c = Σ(L_i) + (N-1) × D（ポール間の継ぎ目は N-1 個）
-   * N=1の場合: pole + 0×D = 200
-   * @param {number[]} poleNominalsMm - POLEの名目長さ（mm）の配列
-   * @returns {number} 芯々高さ（mm）
+   * CAD 芯々高さ = Σ(CAD 中心間ピッチ)
    */
   window.calcPoleCenterToCenterHeightMm = function calcPoleCenterToCenterHeightMm(poleNominalsMm) {
-    const D = V_JB_JC; // 18.1 mm
-    const effs = (Array.isArray(poleNominalsMm) ? poleNominalsMm : []).map(nominal => {
-      return window.getPoleEffectiveLengthMm(nominal);
-    }).filter(len => len > 0);
-    
-    const N = effs.length;
-    if (N === 0) return 0;
+    const pitches = (Array.isArray(poleNominalsMm) ? poleNominalsMm : [])
+      .map(function (nominal) { return window.getPoleCenterPitchMm(nominal); })
+      .filter(function (len) { return len > 0; });
+    if (!pitches.length) return 0;
+    return pitches.reduce(function (s, v) { return s + v; }, 0);
+  };
 
-    const sum = effs.reduce((s, v) => s + v, 0);
-    // 芯々高さ = Σ(L_i) + (N-1) × D
-    const centerToCenter = sum + Math.max(0, N - 1) * D;
-
-    if (window.__CR_DBG_DIM__) {
-      console.log(`[dim-utils] calcPoleCenterToCenterHeightMm: N=${N}, sum=${sum.toFixed(2)}, D=${D}, result=${centerToCenter.toFixed(2)}`);
+  window.collectVerticalPoleSkuColumns = function collectVerticalPoleSkuColumns(jointList, poleList) {
+    const js = jointList || window.joints || [];
+    const ps = poleList || window.poles || [];
+    const byEnds = {};
+    function endKey(i, j) { return i + "_" + j; }
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (!p) continue;
+      if (Number.isFinite(p.a) && Number.isFinite(p.b)) {
+        if (!byEnds[endKey(p.a, p.b)]) byEnds[endKey(p.a, p.b)] = p;
+        if (!byEnds[endKey(p.b, p.a)]) byEnds[endKey(p.b, p.a)] = p;
+      }
     }
+    const groups = {};
+    for (let idx = 0; idx < js.length; idx++) {
+      const j = js[idx];
+      if (!j) continue;
+      const key = (Math.round((Number(j.x) || 0) / 5) * 5) + "_" + (Math.round((Number(j.z) || 0) / 5) * 5);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push({ idx: idx, y: Number(j.y) || 0 });
+    }
+    const columns = [];
+    Object.keys(groups).forEach(function (key) {
+      const pts = groups[key].slice().sort(function (a, b) { return a.y - b.y; });
+      const skus = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = byEnds[endKey(pts[i].idx, pts[i + 1].idx)];
+        if (!p) continue;
+        const a = js[p.a];
+        const b = js[p.b];
+        if (!a || !b) continue;
+        const cad = Math.hypot(
+          (Number(b.x) || 0) - (Number(a.x) || 0),
+          (Number(b.y) || 0) - (Number(a.y) || 0),
+          (Number(b.z) || 0) - (Number(a.z) || 0)
+        );
+        const resolved = window.resolvePoleSkuForEstimate(p, cad);
+        const sku = resolved && Number(resolved.skuMm) > 0 ? Number(resolved.skuMm) : 0;
+        if (sku > 0) skus.push(sku);
+      }
+      // POLE 無しの単独JB列も高さ集計対象（空 sku → calcPoleOuterHeightMm([])）
+      if (skus.length || pts.length >= 1) columns.push(skus);
+    });
+    return columns;
+  };
 
-    return centerToCenter;
+  window.summarizeRackProductHeightMm = function summarizeRackProductHeightMm(columns, hasLeg, hasTopCap) {
+    const cols = Array.isArray(columns) ? columns : [];
+    const heights = [];
+    for (let i = 0; i < cols.length; i++) {
+      let h = window.calcPoleOuterHeightMm(cols[i]);
+      if (!(h > 0)) continue;
+      if (hasLeg === false) h -= V_LEG;
+      if (hasTopCap === false) h -= V_TC;
+      heights.push(h);
+    }
+    if (!heights.length) {
+      return { unique: false, value: null, min: null, max: null, text: null, note: null };
+    }
+    const min = Math.min.apply(null, heights);
+    const max = Math.max.apply(null, heights);
+    const extraMax = (hasLeg !== false && typeof window.getRackFootExtensionMaxMm === "function")
+      ? (Number(window.getRackFootExtensionMaxMm()) || 0)
+      : 0;
+    let extraAll = extraMax;
+    if (extraMax > 0 && window.v3LevelingFoot && typeof window.v3LevelingFoot.extensionMm === "function") {
+      const list = window.legs || [];
+      let minExt = extraMax;
+      for (let i = 0; i < list.length; i++) {
+        const n = window.v3LevelingFoot.extensionMm(list[i]);
+        if (n < minExt) minExt = n;
+      }
+      if (list.length && minExt < extraMax) extraAll = 0;
+    }
+    if (extraAll > 0) {
+      for (let e = 0; e < heights.length; e++) heights[e] += extraAll;
+    }
+    const min2 = extraAll > 0 ? Math.min.apply(null, heights) : min;
+    const max2 = extraAll > 0 ? Math.max.apply(null, heights) : (extraMax > 0 ? max + extraMax : max);
+    const unique = Math.abs(max2 - min2) <= POLE_PITCH_EPS_MM;
+    if (unique) {
+      return { unique: true, value: min2, min: min2, max: max2, text: null, note: null };
+    }
+    return {
+      unique: false,
+      value: null,
+      min: min2,
+      max: max2,
+      text: min2.toFixed(1) + "〜" + max2.toFixed(1),
+      note: "CAD接続位置は一致。実寸高さは構成により " + min2.toFixed(1) + "〜" + max2.toFixed(1) + " mm",
+    };
+  };
+
+  /**
+   * CAD ジョイント中心の高低差から外々高さを求める。
+   * 新旧データとも同じ端部定数を使う（座標は変換しない）。
+   */
+  window.calcFrameOuterHeightMm = function calcFrameOuterHeightMm(spanY, hasLeg, hasTopCap) {
+    const span = Number(spanY);
+    if (!Number.isFinite(span) || span < 0) return 0;
+    let h = span + V_JB_HALF;
+    if (hasTopCap !== false) h += V_TC;
+    if (hasLeg !== false) h += V_FLOOR_TO_JB_CENTER;
+    else h += V_JB_HALF;
+    return h;
+  };
+
+  window.getFloorYFromBottomJointMm = function getFloorYFromBottomJointMm(jointY) {
+    return (Number(jointY) || 0) - V_FLOOR_TO_JB_CENTER;
+  };
+
+  // 最下段JB中心が 0 のときの製品ワールド床面（LEG底面）。グリッド・構造物の共通基準。
+  window.getProductFloorYMm = function getProductFloorYMm() {
+    return window.getFloorYFromBottomJointMm(0);
+  };
+
+  window.getTopOuterYFromJointMm = function getTopOuterYFromJointMm(jointY, hasTopCap) {
+    return (Number(jointY) || 0) + V_JB_HALF + (hasTopCap ? V_TC : 0);
+  };
+
+  window.inferHeightModelFromGeometry = function inferHeightModelFromGeometry(jointList, poleList) {
+    const js = jointList || window.joints || [];
+    const ps = poleList || window.poles || [];
+    let sawM109 = false;
+    let sawH1 = false;
+    let sawLegacy = false;
+    const modKeys = Object.keys(POLE_CAD_PITCH_TABLE);
+    const h1Keys = Object.keys(POLE_CAD_PITCH_LEGACY_V31H1);
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      if (!p || p.isCustom) continue;
+      const a = js[p.a];
+      const b = js[p.b];
+      if (!a || !b) continue;
+      const d = Math.hypot(
+        (Number(b.x) || 0) - (Number(a.x) || 0),
+        (Number(b.y) || 0) - (Number(a.y) || 0),
+        (Number(b.z) || 0) - (Number(a.z) || 0)
+      );
+      for (let k = 0; k < modKeys.length; k++) {
+        const sku = Number(modKeys[k]);
+        if (Math.abs(d - POLE_CAD_PITCH_TABLE[sku]) <= POLE_PITCH_EPS_MM) sawM109 = true;
+        else if (Math.abs(d - sku) <= POLE_PITCH_EPS_MM) sawLegacy = true;
+      }
+      for (let k = 0; k < h1Keys.length; k++) {
+        const sku = Number(h1Keys[k]);
+        if (Math.abs(d - POLE_CAD_PITCH_LEGACY_V31H1[sku]) <= POLE_PITCH_EPS_MM) sawH1 = true;
+      }
+    }
+    const n = (sawM109 ? 1 : 0) + (sawH1 ? 1 : 0) + (sawLegacy ? 1 : 0);
+    if (n > 1) return "mixed";
+    if (sawM109) return "v31-m109";
+    if (sawH1) return "v31-h1";
+    if (sawLegacy) return "legacy";
+    return window.__cubeRackHeightModel || "legacy";
   };
 
   /**

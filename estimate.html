@@ -169,6 +169,20 @@
       max-width: 180px;
     }
 
+    #estimateTable.with-stock .col-stock {
+      width: 72px;
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 820px) {
+      table { font-size: 11px; }
+      thead th, tbody td, tfoot td { padding: 5px 4px; }
+      tbody td:nth-child(2) { max-width: 140px; }
+      #estimateTable.with-stock .col-stock { width: 64px; }
+    }
+
     tbody tr:hover td {
       background: #f9fafb;
     }
@@ -313,6 +327,23 @@
       background: #1f2937;
     }
 
+    .print-button button:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+      opacity: 0.7;
+    }
+
+    .unregistered-price {
+      color: #dc2626;
+      font-weight: 700;
+    }
+
+    #subtotalDisplay.is-unavailable,
+    #grandTotalDisplay.is-unavailable,
+    #subtotalCell.is-unavailable {
+      color: #dc2626;
+    }
+
     /* =========================
        印刷時（おまけ：影を消す）
     ========================= */
@@ -442,7 +473,7 @@
 
     <!-- 印刷ボタン -->
     <div class="print-button">
-      <button onclick="window.print()">印刷</button>
+      <button id="estimatePrintBtn" type="button" onclick="window.print()">印刷</button>
     </div>
   </div>
   
@@ -451,8 +482,9 @@
   
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="js/config/pricing-config.js"></script>
-  <script src="js/data/parts-catalog.js"></script>
-  <script src="js/data/price-loader.js"></script>
+  <script src="js/data/parts-catalog.js?v=20261203-footw"></script>
+  <script src="js/app/order-pricing.js"></script>
+  <script src="js/data/price-loader.js?v=20261203-footw"></script>
 
   <script>
 
@@ -465,11 +497,152 @@ const warningEl = document.getElementById("warning");
 const subtotalDisplay = document.getElementById("subtotalDisplay");
 const grandTotalDisplay = document.getElementById("grandTotalDisplay");
 const grandWeightDisplay = document.getElementById("grandWeightDisplay");
+let estimatePriceMode = "retail";
+
+function printShowsStock() {
+  if (typeof window.isCubeRackStaffMode === "function" && window.isCubeRackStaffMode()) return true;
+  try { return sessionStorage.getItem("cuberack_print_show_stock") === "1"; } catch (e) { return false; }
+}
+
+function printStockLabel(partKey, material) {
+  try {
+    const map = JSON.parse(sessionStorage.getItem("cuberack_print_stock") || "{}");
+    const key = String(partKey || "") + "\t" + String(material || "");
+    if (map && map[key] != null && String(map[key]) !== "") return String(map[key]);
+  } catch (e) {}
+  return "—";
+}
+
+function applyEstimateHead(showStock) {
+  const table = document.getElementById("estimateTable");
+  if (!table) return;
+  table.classList.toggle("with-stock", !!showStock);
+  const headRow = table.querySelector("thead tr");
+  if (headRow) {
+    headRow.innerHTML = showStock
+      ? '<th style="width:44px;">No</th>' +
+        '<th style="width:180px; min-width:140px;">パーツ名</th>' +
+        '<th style="width:86px;">数量</th>' +
+        '<th class="col-stock">在庫</th>' +
+        '<th style="width:120px;">材質</th>' +
+        '<th style="width:90px;">単価 (円)</th>' +
+        '<th style="width:120px;">小計 (円)</th>' +
+        '<th style="width:110px;">単重 (g)</th>' +
+        '<th style="width:118px;">行重量 (g)</th>'
+      : '<th style="width:44px;">No</th>' +
+        '<th style="width:180px; min-width:140px;">パーツ名</th>' +
+        '<th style="width:86px;">数量</th>' +
+        '<th style="width:120px;">材質</th>' +
+        '<th style="width:90px;">単価 (円)</th>' +
+        '<th style="width:120px;">小計 (円)</th>' +
+        '<th style="width:110px;">単重 (g)</th>' +
+        '<th style="width:118px;">行重量 (g)</th>';
+  }
+  const footFirst = table.querySelector("tfoot tr td");
+  if (footFirst) footFirst.colSpan = showStock ? 6 : 5;
+}
+
+function getPrintButton() {
+  return document.getElementById("estimatePrintBtn") || document.querySelector(".print-button button");
+}
+
+function setPrintEnabled(on) {
+  const btn = getPrintButton();
+  if (!btn) return;
+  btn.disabled = !on;
+  btn.title = on ? "" : "部材単価が登録されていません";
+}
+
+(function wrapPrint() {
+  const orig = window.print;
+  if (typeof orig !== "function" || orig.__estimateGuarded) return;
+  function guardedPrint() {
+    const btn = getPrintButton();
+    if (btn && btn.disabled) return;
+    return orig.apply(window, arguments);
+  }
+  guardedPrint.__estimateGuarded = true;
+  window.print = guardedPrint;
+})();
+
+function markUnregistered(tr, unregistered) {
+  if (!tr) return;
+  tr.dataset.unregistered = unregistered ? "1" : "0";
+  const unitInput = tr.querySelector(".cell-unit");
+  const tdUnit = unitInput ? unitInput.parentElement : null;
+  const subCell = tr.querySelector(".cell-subtotal");
+  let mark = tdUnit ? tdUnit.querySelector(".unregistered-price") : null;
+  if (unregistered) {
+    if (unitInput) {
+      unitInput.style.display = "none";
+      unitInput.value = "";
+    }
+    if (tdUnit && !mark) {
+      mark = document.createElement("span");
+      mark.className = "unregistered-price";
+      mark.textContent = (tr.dataset.partKey === "levelingFootA" || tr.dataset.partKey === "levelingFootB"
+        || tr.dataset.partKey === "pushrodS" || tr.dataset.partKey === "pushrodL")
+        ? "単価未設定"
+        : "未登録";
+      tdUnit.appendChild(mark);
+    }
+    if (subCell) subCell.textContent = "—";
+  } else {
+    if (unitInput) unitInput.style.display = "";
+    if (mark) mark.remove();
+  }
+}
+
+function applyGrandWeight(totalWeight, weightIncomplete) {
+  if (weightIncomplete) {
+    if (grandWeightDisplay) grandWeightDisplay.textContent = "算出不可（未設定あり）";
+    if (weightTotalCell) weightTotalCell.textContent = "—";
+    return;
+  }
+  if (grandWeightDisplay) grandWeightDisplay.textContent = formatWeight(totalWeight);
+  if (weightTotalCell) weightTotalCell.textContent = (Number(totalWeight) || 0).toLocaleString();
+}
+
+function setIncompleteTotals(totalWeight, weightIncomplete) {
+  if (subtotalCell) {
+    subtotalCell.textContent = "—";
+    subtotalCell.classList.add("is-unavailable");
+  }
+  if (subtotalDisplay) {
+    subtotalDisplay.textContent = "算出不可";
+    subtotalDisplay.classList.add("is-unavailable");
+  }
+  if (grandTotalDisplay) {
+    grandTotalDisplay.textContent = "算出不可";
+    grandTotalDisplay.classList.add("is-unavailable");
+  }
+  applyGrandWeight(totalWeight, weightIncomplete);
+  setPrintEnabled(false);
+}
+
+function setCompleteTotals(subtotal, totalWeight, weightIncomplete) {
+  if (subtotalCell) {
+    subtotalCell.textContent = subtotal.toLocaleString();
+    subtotalCell.classList.remove("is-unavailable");
+  }
+  if (subtotalDisplay) {
+    subtotalDisplay.textContent = `${subtotal.toLocaleString()} 円`;
+    subtotalDisplay.classList.remove("is-unavailable");
+  }
+  if (grandTotalDisplay) {
+    grandTotalDisplay.textContent = `${subtotal.toLocaleString()} 円（税込）`;
+    grandTotalDisplay.classList.remove("is-unavailable");
+  }
+  applyGrandWeight(totalWeight, weightIncomplete);
+  setPrintEnabled(true);
+}
 
 // ★行の入力を全部見て再計算（値引きなし）
 function recalcTotals(expectedTotal) {
   let subtotal = 0;
   let totalWeight = 0;
+  let incomplete = false;
+  let weightIncomplete = false;
 
   tbody.querySelectorAll("tr").forEach((tr) => {
     const qtyInput  = tr.querySelector(".cell-qty");
@@ -477,32 +650,74 @@ function recalcTotals(expectedTotal) {
     const subCell   = tr.querySelector(".cell-subtotal");
     const unitWCell = tr.querySelector(".cell-unitweight");
     const rowWCell  = tr.querySelector(".cell-rowweight");
+    const matSelect = tr.querySelector(".cell-material");
 
     const qty = Number(qtyInput?.value) || 0;
-    const unitPrice = Number(unitInput?.value) || 0;
-    const unitWeight = Number(unitWCell?.dataset?.weight) || 0;
+    const weightUnregistered = unitWCell && unitWCell.dataset.weightUnregistered === "1";
+    const unitWeight = weightUnregistered ? 0 : (Number(unitWCell?.dataset?.weight) || 0);
+    let unitPrice = Number(unitInput?.value);
+    if (!Number.isFinite(unitPrice)) unitPrice = 0;
+    let sub = qty * unitPrice;
+    let registered = true;
 
-    const sub = qty * unitPrice;
+    const orderKey = tr.dataset.orderKey;
+    const partKey = tr.dataset.partKey;
+    let mat = tr.dataset.orderMaterial || tr.dataset.partMaterial || "IRON";
+    if (matSelect) mat = matSelect.value;
+    if (orderKey && typeof window.priceOrderLineFromKey === "function") {
+      try {
+        const result = window.priceOrderLineFromKey(orderKey, mat, qty);
+        if (result) {
+          unitPrice = result.unitRef || 0;
+          sub = result.total;
+          if (unitInput) unitInput.value = unitPrice;
+          tr.dataset.orderSetup = String(result.setupFee);
+          tr.dataset.orderMode = result.mode;
+        }
+      } catch (e) {
+        console.warn("[estimate] order recalc failed", e);
+      }
+      markUnregistered(tr, false);
+    } else if (partKey && typeof window.pricePartForEstimate === "function") {
+      const priced = window.pricePartForEstimate(partKey, mat, qty, estimatePriceMode);
+      if (priced && priced.registered === false) {
+        registered = false;
+        incomplete = true;
+        sub = null;
+        markUnregistered(tr, true);
+      } else if (estimatePriceMode === "wholesale" && priced && priced.registered) {
+        unitPrice = Number(priced.unitPrice);
+        sub = Number(priced.sub);
+        if (!Number.isFinite(unitPrice)) unitPrice = 0;
+        if (!Number.isFinite(sub)) sub = 0;
+        if (unitInput) unitInput.value = unitPrice;
+        markUnregistered(tr, false);
+      } else {
+        markUnregistered(tr, false);
+      }
+    } else {
+      markUnregistered(tr, false);
+    }
+
     const rowWeight = qty * unitWeight;
 
-    if (subCell) subCell.textContent = sub.toLocaleString();
-    if (rowWCell) rowWCell.textContent = formatWeight(rowWeight);
+    if (subCell && registered) subCell.textContent = Number(sub).toLocaleString();
+    if (rowWCell) rowWCell.textContent = weightUnregistered ? "未設定" : formatWeight(rowWeight);
 
-    subtotal += sub;
-    totalWeight += rowWeight;
+    if (registered && Number.isFinite(Number(sub))) subtotal += Number(sub);
+    if (weightUnregistered && qty > 0) weightIncomplete = true;
+    if (!weightUnregistered) totalWeight += rowWeight;
   });
 
-  if (subtotalCell) subtotalCell.textContent = subtotal.toLocaleString();
-  if (weightTotalCell) weightTotalCell.textContent = totalWeight.toLocaleString();
-
-  // 値引き無し：grand = subtotal
-  if (subtotalDisplay) subtotalDisplay.textContent = `${subtotal.toLocaleString()} 円`;
-  if (grandTotalDisplay) grandTotalDisplay.textContent = `${subtotal.toLocaleString()} 円（税込）`;
-  if (grandWeightDisplay) grandWeightDisplay.textContent = formatWeight(totalWeight);
+  if (incomplete) {
+    setIncompleteTotals(totalWeight, weightIncomplete);
+  } else {
+    setCompleteTotals(subtotal, totalWeight, weightIncomplete);
+  }
 
   // expectedTotal は「互換で残す」だけ（警告ロジックは任意）
   if (warningEl) {
-    if (typeof expectedTotal === "number" && expectedTotal > 0 && Math.abs(expectedTotal - subtotal) > 1) {
+    if (!incomplete && typeof expectedTotal === "number" && expectedTotal > 0 && Math.abs(expectedTotal - subtotal) > 1) {
       warningEl.style.display = "block";
     } else {
       warningEl.style.display = "none";
@@ -518,42 +733,10 @@ function formatWeight(g) {
   return val.toLocaleString() + " g";
 }
 
-function parseCustomLen(key, prefix) {
-  // prefix例: "beam_custom_" / "pole_custom_"
-  if (!key || !key.startsWith(prefix)) return null;
-  const n = parseInt(key.slice(prefix.length), 10);
-  return Number.isFinite(n) ? n : null;
-}
-
-function ceilTo(n, step) {
-  if (!step || step <= 1) return n;
-  return Math.ceil(n / step) * step;
-}
-
-function calcOrderUnitPrice(kind, lengthMm) {
-  const rule = window.ORDER_RULES?.[kind];
-  if (!rule) return 0;
-
-  const mm0 = Math.max(rule.minMm || 1, Number(lengthMm) || 0);
-  const mm = ceilTo(mm0, rule.roundToMm || 1);
-
-  const price = (rule.baseFee || 0) + (rule.perMm || 0) * mm;
-  // 円なので整数に
-  return Math.round(price);
-}
-
 // =========================================================
 // Part Catalog helper（estimate.html 側）
-// - 正本: window.PARTS_CATALOG
-// - オーダー品: key から長さを抜いて「規格丸め + 按分5000円」を計算
+// オーダー品の金額は calcOrderTotal（CAD見積と同一）
 // =========================================================
-
-// オーダールール（固定）
-window.ORDER_MAX_MM = 1000;
-window.ORDER_FEE_TOTAL_YEN = 5000;
-
-// renderFromDraftEstimate() 内で計算して入れる（qty合計）
-window._orderSurchargePerPiece = 0;
 
 function _parseLenFromKey(key, prefix) {
   if (!key || !key.startsWith(prefix)) return null;
@@ -616,9 +799,12 @@ window.getPartInfo = function (partKey, material) {
 
     // 3D から localStorage 経由で受け取る
     function renderFromDraftEstimate() {
+      const showStock = printShowsStock();
+      applyEstimateHead(showStock);
+      const colCount = showStock ? 9 : 8;
       const raw = localStorage.getItem("draftEstimate");
       if (!raw) {
-        tbody.innerHTML = `<tr><td colspan="8">3D ツールから見積もりデータが受け取れていません。</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colCount}">3D ツールから見積もりデータが受け取れていません。</td></tr>`;
         return;
       }
 
@@ -628,28 +814,19 @@ window.getPartInfo = function (partKey, material) {
         console.log("[draftEstimate]", data);
       } catch (e) {
         console.warn("draftEstimate の JSON パースに失敗:", e);
-        tbody.innerHTML = `<tr><td colspan="8">見積もりデータの読み込みに失敗しました。</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colCount}">見積もりデータの読み込みに失敗しました。</td></tr>`;
         return;
       }
 
       const parts = data.parts || data.items || data.currentEstimateParts || [];
       if (!Array.isArray(parts) || parts.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8">パーツ明細が空です。</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${colCount}">パーツ明細が空です。</td></tr>`;
         return;
       }
 
-      // --- オーダー基本価格（5000円をオーダー品の総本数で按分）---
-const orderQtyTotal = parts.reduce((sum, p) => {
-  const k = p?.key || "";
-  const q = Number(p?.qty) || 0;
-  if (k.startsWith("beam_custom_") || k.startsWith("pole_custom_")) {
-    return sum + q; // 本数は qty 合計
-  }
-  return sum;
-}, 0);
-
-window._orderSurchargePerPiece =
-  orderQtyTotal > 0 ? (window.ORDER_FEE_TOTAL_YEN / orderQtyTotal) : 0;
+      estimatePriceMode = data.priceMode === "wholesale" ? "wholesale" : "retail";
+      window.__ESTIMATE_PRINT_PRICE_MODE__ = estimatePriceMode;
+      if (data.incomplete) setPrintEnabled(false);
 
       tbody.innerHTML = "";
 
@@ -672,10 +849,34 @@ window._orderSurchargePerPiece =
         // nameが存在する場合はそれを優先（3D側で設定された部材名）、なければgetPartInfoのlabel、それもなければpartKey
         const name = p.name || info?.label || partKey;
         const qty = Number(p.qty) || 0;
-        const unitPrice = Number(info?.unitPrice) || 0;
-        const unitWeight = Number(info?.unitWeightG) || 0;
+        const weightRegistered = Number.isFinite(Number(info?.unitWeightG));
+        const unitWeight = weightRegistered ? Number(info.unitWeightG) : 0;
+        let unitPrice = Number(info?.unitPrice) || 0;
+        let unregistered = false;
+        const isOrderPart = !!(window.parseOrderPartKey && window.parseOrderPartKey(partKey));
+        if (typeof window.pricePartForEstimate === "function") {
+          const priced = window.pricePartForEstimate(partKey, mat, qty, isOrderPart ? "retail" : estimatePriceMode);
+          if (priced && priced.registered) unitPrice = Number(priced.unitPrice);
+          else if (!isOrderPart) {
+            unregistered = true;
+            unitPrice = null;
+          }
+        } else if (isOrderPart && typeof window.priceOrderLineFromKey === "function") {
+          try {
+            const orderResult = window.priceOrderLineFromKey(partKey, mat, qty);
+            if (orderResult) unitPrice = orderResult.unitRef || 0;
+          } catch (e) {
+            console.warn("[estimate] order price failed", e);
+          }
+        }
 
         const tr = document.createElement("tr");
+        tr.dataset.partKey = partKey;
+        tr.dataset.partMaterial = mat;
+        if (isOrderPart) {
+          tr.dataset.orderKey = partKey;
+          tr.dataset.orderMaterial = mat;
+        }
 
         const tdNo = document.createElement("td");
         tdNo.textContent = index + 1;
@@ -692,6 +893,12 @@ window._orderSurchargePerPiece =
         qtyInput.className = "cell-qty";
         qtyInput.value = qty;
         tdQty.appendChild(qtyInput);
+
+        const tdStock = showStock ? document.createElement("td") : null;
+        if (tdStock) {
+          tdStock.className = "col-stock";
+          tdStock.textContent = printStockLabel(partKey, mat);
+        }
 
         const tdMat = document.createElement("td");
         tdMat.className = "center";
@@ -724,6 +931,11 @@ window._orderSurchargePerPiece =
             matSelect.appendChild(option);
           });
           tdMat.appendChild(matSelect);
+        } else if (info && info.ironOnly) {
+          const matSpan = document.createElement("span");
+          matSpan.textContent = "IRON";
+          matSpan.style.fontWeight = "bold";
+          tdMat.appendChild(matSpan);
         } else {
           // その他の部材は「IRON」「BS」「SUS」から選択
           matSelect = document.createElement("select");
@@ -739,17 +951,24 @@ window._orderSurchargePerPiece =
           const currentMat = (typeof window.normalizeMaterial === "function")
             ? window.normalizeMaterial(mat)
             : mat;
+          const allowedMats = (info && Array.isArray(info.materials) && info.materials.length)
+            ? info.materials
+            : null;
           options.forEach((opt) => {
             const isSelectable = typeof window.isMaterialSelectable === "function"
               ? window.isMaterialSelectable(opt)
               : true;
             const isCurrent = opt === currentMat;
+            if (allowedMats && allowedMats.indexOf(opt) < 0 && !isCurrent) return;
             if (!isSelectable && !isCurrent) return;
 
             const option = document.createElement("option");
             option.value = opt;
-            option.textContent = (!isSelectable && isCurrent) ? `${opt}（一時停止）` : opt;
-            option.disabled = !isSelectable;
+            const disallowed = !!(allowedMats && allowedMats.indexOf(opt) < 0);
+            option.textContent = (!isSelectable && isCurrent)
+              ? `${opt}（一時停止）`
+              : (disallowed ? `${opt}（対象外）` : opt);
+            option.disabled = !isSelectable || disallowed;
             if (isCurrent) option.selected = true;
             matSelect.appendChild(option);
           });
@@ -762,7 +981,7 @@ window._orderSurchargePerPiece =
         unitInput.min = "0";
         unitInput.step = "10";
         unitInput.className = "cell-unit";
-        unitInput.value = unitPrice;
+        if (!unregistered) unitInput.value = unitPrice;
         tdUnit.appendChild(unitInput);
 
         const tdSub = document.createElement("td");
@@ -771,8 +990,13 @@ window._orderSurchargePerPiece =
 
         const tdUnitW = document.createElement("td");
         tdUnitW.className = "cell-unitweight right";
-        tdUnitW.dataset.weight = unitWeight;
-        tdUnitW.textContent = unitWeight.toLocaleString();
+        if (weightRegistered) {
+          tdUnitW.dataset.weight = unitWeight;
+          tdUnitW.textContent = unitWeight.toLocaleString();
+        } else {
+          tdUnitW.dataset.weightUnregistered = "1";
+          tdUnitW.textContent = "未設定";
+        }
 
         const tdRowW = document.createElement("td");
         tdRowW.className = "cell-rowweight right";
@@ -781,6 +1005,7 @@ window._orderSurchargePerPiece =
         tr.appendChild(tdNo);
         tr.appendChild(tdName);
         tr.appendChild(tdQty);
+        if (tdStock) tr.appendChild(tdStock);
         tr.appendChild(tdMat);
         tr.appendChild(tdUnit);
         tr.appendChild(tdSub);
@@ -788,6 +1013,7 @@ window._orderSurchargePerPiece =
         tr.appendChild(tdRowW);
 
         tbody.appendChild(tr);
+        if (unregistered) markUnregistered(tr, true);
 
         // 入力イベントで再計算
         qtyInput.addEventListener("input", () => recalcTotals(data.total));
@@ -815,18 +1041,41 @@ window._orderSurchargePerPiece =
             }
             
             const newInfo = window.getPartInfo ? window.getPartInfo(partKey, matForGetPartInfo) : null;
-            const newUnitPrice = Number(newInfo?.unitPrice) || 0;
-            unitInput.value = newUnitPrice;
+            tr.dataset.orderMaterial = matForGetPartInfo;
+            tr.dataset.partMaterial = matForGetPartInfo;
+            if (tr.dataset.orderKey && typeof window.priceOrderLineFromKey === "function") {
+              try {
+                const orderResult = window.priceOrderLineFromKey(
+                  partKey,
+                  matForGetPartInfo,
+                  Number(qtyInput.value) || 0
+                );
+                if (orderResult) unitInput.value = orderResult.unitRef || 0;
+              } catch (e) {
+                console.warn("[estimate] order price failed", e);
+              }
+            } else if (estimatePriceMode === "wholesale" && typeof window.pricePartForEstimate === "function") {
+              const priced = window.pricePartForEstimate(partKey, matForGetPartInfo, Number(qtyInput.value) || 0, "wholesale");
+              if (priced && priced.registered) {
+                markUnregistered(tr, false);
+                unitInput.value = Number(priced.unitPrice);
+              } else {
+                markUnregistered(tr, true);
+              }
+            } else {
+              unitInput.value = Number(newInfo?.unitPrice) || 0;
+            }
             
-            // 単重も更新（もし材質によって変わる場合）
-            const newUnitWeight = Number(newInfo?.unitWeightG) || 0;
-            tdUnitW.dataset.weight = newUnitWeight;
-            tdUnitW.textContent = newUnitWeight.toLocaleString();
-            
-            // 行重量を再計算
-            const newQty = Number(qtyInput.value) || 0;
-            const newRowWeight = newUnitWeight * newQty;
-            tdRowW.textContent = formatWeight(newRowWeight);
+            const weightRegistered = Number.isFinite(Number(newInfo?.unitWeightG));
+            if (weightRegistered) {
+              tdUnitW.dataset.weight = Number(newInfo.unitWeightG);
+              delete tdUnitW.dataset.weightUnregistered;
+              tdUnitW.textContent = Number(newInfo.unitWeightG).toLocaleString();
+            } else {
+              delete tdUnitW.dataset.weight;
+              tdUnitW.dataset.weightUnregistered = "1";
+              tdUnitW.textContent = "未設定";
+            }
             
             recalcTotals(data.total);
           });
@@ -915,6 +1164,19 @@ window._orderSurchargePerPiece =
         renderFromDraftEstimate();
       }
     })();
+    window.addEventListener("cuberack:prices-loaded", function () {
+      if (typeof renderFromDraftEstimate === "function") renderFromDraftEstimate();
+    });
+    document.addEventListener("cuberack:staff-mode-enabled", function () {
+      if (typeof renderFromDraftEstimate === "function") renderFromDraftEstimate();
+    });
+    document.addEventListener("cuberack:staff-mode-disabled", function () {
+      try {
+        sessionStorage.removeItem("cuberack_print_show_stock");
+        sessionStorage.removeItem("cuberack_print_stock");
+      } catch (e) {}
+      if (typeof renderFromDraftEstimate === "function") renderFromDraftEstimate();
+    });
   </script>
 
   <div id="admin-menu-overlay" class="admin-menu-overlay hidden" aria-hidden="true">

@@ -33,6 +33,7 @@ const REAL_DIM = {
     200: 200.0,
     300: 309.2,
     400: 418.3,
+    500: 527.6,
     600: 636.7,
     800: 855.1,
   },
@@ -63,8 +64,8 @@ function getRealPoleLength(nominal) {
 
 // スタック定数（フォールバック専用：床→最下段ジョイント中心 / 床→TopCap上面）
 const REAL_STACK = {
-  floorToCenterWithLeg: 30.9,
-  floorToTopCapWithLeg: 33.15,
+  floorToCenterWithLeg: 22.0,
+  floorToTopCapWithLeg: 33.3,
 };
 
 // 現在の joints から、X/Y/Z の最小・最大（芯々）を出す
@@ -312,13 +313,8 @@ function computeFrameDimensions() {
     coreDepth = maxZ - minZ;
   }
   
-  // Y方向（高さ）はPOLE用の関数を使用（公式: Σ(L_i) + N × 18.1）
-  if (yPoleNominals.length > 0 && typeof window.calcPoleCenterToCenterHeightMm === "function") {
-    coreHeight = window.calcPoleCenterToCenterHeightMm(yPoleNominals);
-  } else {
-    // フォールバック：座標差を使用
-    coreHeight = maxY - minY;
-  }
+  // Y方向（高さ）の芯々は CAD ジョイント座標差（旧データは変換しない）
+  coreHeight = maxY - minY;
   
   if (window.__CR_DBG_DIM__) {
     console.log("[estimate] Beam/Pole selection:", {
@@ -370,8 +366,73 @@ function computeFrameDimensions() {
     }
     outerDepth = coreDepth + JB + 2 * SC;
   }
+
+  // 端脚 φ25 がフレーム半幅 (JB/2+SC) より出る場合は外寸を拡張（単独JB含む）
+  // BEAM チェーン公式には CAD span を混ぜず、突出分だけを足す。
+  if (window.v3DrawingMath && joints.length) {
+    const math = window.v3DrawingMath;
+    const spanX = (Number.isFinite(maxX) && Number.isFinite(minX)) ? (maxX - minX) : 0;
+    const spanZ = (Number.isFinite(maxZ) && Number.isFinite(minZ)) ? (maxZ - minZ) : 0;
+    const frameHalf = Number(math.FRAME_HALF_MM) || (JB / 2 + SC);
+    if (xBeamEffectiveLengths.length === 0 && typeof math.planOuterMm === "function") {
+      const planW = math.planOuterMm(spanX, joints, legs, "x");
+      if (Number.isFinite(planW)) outerWidth = planW;
+    } else if (typeof math.endHalfExtentMm === "function") {
+      outerWidth += Math.max(0, math.endHalfExtentMm(joints, legs, "x", true) - frameHalf)
+        + Math.max(0, math.endHalfExtentMm(joints, legs, "x", false) - frameHalf);
+    }
+    if (zBeamEffectiveLengths.length === 0 && typeof math.planOuterMm === "function") {
+      const planD = math.planOuterMm(spanZ, joints, legs, "z");
+      if (Number.isFinite(planD)) outerDepth = planD;
+    } else if (typeof math.endHalfExtentMm === "function") {
+      outerDepth += Math.max(0, math.endHalfExtentMm(joints, legs, "z", true) - frameHalf)
+        + Math.max(0, math.endHalfExtentMm(joints, legs, "z", false) - frameHalf);
+    }
+  }
   
-  // デバッグログ
+  // --- 外寸：高さ（製品実寸。CAD span は実寸として使わない） ---
+  const hasLeg = legs.length > 0;
+  const spanY = (Number.isFinite(maxY) && Number.isFinite(minY)) ? (maxY - minY) : 0;
+  let outerHeight;
+  let outerHeightText = null;
+  let outerHeightNote = null;
+  const rodH = (window.v3Pushrod && typeof window.v3Pushrod.overallOuterHeight === "function")
+    ? window.v3Pushrod.overallOuterHeight()
+    : null;
+  if (rodH && Number.isFinite(rodH.min) && Number.isFinite(rodH.max)) {
+    outerHeightText = rodH.text;
+    outerHeightNote = "Pushrod 装着時は最短〜最長の外寸高さ（製品実寸）。共通床面と接地面は区別しています。";
+    if (Math.abs(rodH.max - rodH.min) <= 0.05) {
+      outerHeight = rodH.min;
+      outerHeightText = null;
+      outerHeightNote = null;
+    }
+  } else if (typeof window.collectVerticalPoleSkuColumns === "function"
+      && typeof window.summarizeRackProductHeightMm === "function") {
+    const cols = window.collectVerticalPoleSkuColumns(joints, window.poles);
+    const sum = window.summarizeRackProductHeightMm(cols, hasLeg, true);
+    if (sum && sum.unique && Number.isFinite(sum.value)) {
+      outerHeight = sum.value;
+    } else if (sum && !sum.unique && sum.text) {
+      outerHeightText = sum.text;
+      outerHeightNote = sum.note;
+    }
+  }
+  if (outerHeight == null && !outerHeightText) {
+    if (yPoleNominals.length > 0 && typeof window.calcPoleOuterHeightMm === "function") {
+      outerHeight = window.calcPoleOuterHeightMm(yPoleNominals);
+      if (!hasLeg && typeof window.getLegHeightMm === "function") outerHeight -= window.getLegHeightMm();
+    } else if (typeof window.calcFrameOuterHeightMm === "function" && spanY >= 0 && joints.length > 0) {
+      outerHeight = window.calcFrameOuterHeightMm(spanY, hasLeg, true);
+    } else {
+      const bottomOffsetWithLeg = REAL_STACK.floorToCenterWithLeg;
+      const bottomOffsetNoLeg = REAL_STACK.floorToCenterWithLeg - window.getLegHeightMm();
+      const bottomOffset = hasLeg ? bottomOffsetWithLeg : bottomOffsetNoLeg;
+      const topOffset = REAL_STACK.floorToTopCapWithLeg - REAL_STACK.floorToCenterWithLeg;
+      outerHeight = coreHeight + bottomOffset + topOffset;
+    }
+  }
+
   if (window.__CR_DBG_DIM__) {
     console.log("[estimate] computeFrameDimensions result:", {
       coreWidth, coreDepth, coreHeight,
@@ -383,28 +444,6 @@ function computeFrameDimensions() {
     });
   }
 
-  // --- 外寸：高さ ---
-  // dimension-utils.js の calcPoleOuterHeightMm を使用
-  const hasLeg = legs.length > 0;
-  
-  let outerHeight;
-  if (yPoleNominals.length > 0 && typeof window.calcPoleOuterHeightMm === "function") {
-    // 外形高さ = Σ(L_i) + (N+1) × D + LEG + TC
-    outerHeight = window.calcPoleOuterHeightMm(yPoleNominals);
-    
-    // 脚がない場合はLEG分を引く（dimension-utils getLegHeightMm 参照）
-    if (!hasLeg) {
-      outerHeight -= window.getLegHeightMm();
-    }
-  } else {
-    // フォールバック：bottom は getter、top は旧 CENTER_TO_TOPCAP 相当（ジョイント中心→TopCap上面）
-    const bottomOffsetWithLeg = REAL_STACK.floorToCenterWithLeg;
-    const bottomOffsetNoLeg = REAL_STACK.floorToCenterWithLeg - window.getLegHeightMm();
-    const bottomOffset = hasLeg ? bottomOffsetWithLeg : bottomOffsetNoLeg;
-    const topOffset = REAL_STACK.floorToTopCapWithLeg - REAL_STACK.floorToCenterWithLeg;
-    outerHeight = coreHeight + bottomOffset + topOffset;
-  }
-
   return {
     coreWidth,
     coreDepth,
@@ -412,6 +451,8 @@ function computeFrameDimensions() {
     outerWidth,
     outerDepth,
     outerHeight,
+    outerHeightText,
+    outerHeightNote,
   };
 }
 
@@ -439,6 +480,8 @@ function updateDimensionPopup() {
       const el = document.getElementById(id);
       if (el) el.textContent = "-";
     });
+    const noteEmpty = document.getElementById("dim-outer-height-note");
+    if (noteEmpty) noteEmpty.textContent = "※ 外寸高さは製品実寸（図面有効長）。芯々はCAD配置です。";
     return;
   }
 
@@ -462,9 +505,19 @@ function updateDimensionPopup() {
       idx === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1)
     ).join("");
     
+    if (id === "dim-outer-height" && dim.outerHeightText) {
+      el.textContent = dim.outerHeightText + " mm";
+      return;
+    }
     const val = dim[key];
     el.textContent = formatMm(val);
   });
+  const noteEl = document.getElementById("dim-outer-height-note");
+  if (noteEl) {
+    noteEl.textContent = dim.outerHeightNote
+      ? dim.outerHeightNote
+      : "※ 外寸高さは製品実寸（図面有効長）。芯々はCAD配置です。";
+  }
 }
 
 // 見積計算とレンダリング
@@ -531,24 +584,39 @@ poles.forEach((p) => {
   const dx = bPos.x - aPos.x;
   const dy = bPos.y - aPos.y;
   const dz = bPos.z - aPos.z;
-  const nominalLen = Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
-
-const mat = window.normalizeMaterial(p.material);
-
-if (p.isCustom && p.customLength != null) {
-  const customLen = Math.round(p.customLength);
-  const k = `${customLen}|${mat}`;
-  if (!customPoleSummary[k]) customPoleSummary[k] = 0;
-  customPoleSummary[k]++;
-} else {
-  const k = `${nominalLen}|${mat}`;
-  if (!poleSummary[k]) poleSummary[k] = 0;
-  poleSummary[k]++;
-}
+  const cadDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const mat = window.normalizeMaterial(p.material);
+  const resolved = (typeof window.resolvePoleSkuForEstimate === "function")
+    ? window.resolvePoleSkuForEstimate(p, cadDist)
+    : null;
+  const isCustomPole = resolved
+    ? !!resolved.custom
+    : !!(p.isCustom && p.customLength != null);
+  const skuMm = resolved
+    ? Number(resolved.skuMm)
+    : (isCustomPole ? Number(p.customLength) : (Number(p.lengthMm) > 0 ? Number(p.lengthMm) : cadDist));
+  const len = (typeof window.estimateBucketMm === "function")
+    ? window.estimateBucketMm(skuMm)
+    : Math.round(skuMm);
+  if (!(len > 0)) return;
+  const k = `${len}|${mat}`;
+  if (isCustomPole) {
+    if (!customPoleSummary[k]) customPoleSummary[k] = 0;
+    customPoleSummary[k]++;
+  } else {
+    if (!poleSummary[k]) poleSummary[k] = 0;
+    poleSummary[k]++;
+  }
 });
 
-  // --- 脚本数 ---
-  const legCount = legs.length;
+  // --- 脚本数（標準LEG とレベリングフットを分けて集計。LegBoss は脚の組付け小物として残す） ---
+  const footParts = (window.v3LevelingFoot && typeof window.v3LevelingFoot.countParts === "function")
+    ? window.v3LevelingFoot.countParts(legs)
+    : { leg: legs.length, levelingFootA: 0, levelingFootB: 0, legBoss: legs.length };
+  const legCount = Number(footParts.leg) || 0;
+  const levelingACount = Number(footParts.levelingFootA) || 0;
+  const levelingBCount = Number(footParts.levelingFootB) || 0;
+  const legBossCount = Number(footParts.legBoss) || legs.length;
 
   // ===== 細かい部材数計算 =====
   const eps = 1e-3;
@@ -630,9 +698,10 @@ if (p.isCustom && p.customLength != null) {
       }
     });
 
-    // TopCap
+    // TopCap（Pushrod 装着面は TopCap を計上しない）
     if (!hasPoleUp) {
-      topCapCount++;
+      const hasPushrod = !!(window.v3Pushrod && window.v3Pushrod.typeOf && window.v3Pushrod.typeOf(j));
+      if (!hasPushrod) topCapCount++;
     }
 
     // M5皿ネジ：下側になにか付いているジョイント
@@ -683,9 +752,17 @@ pushItem("jointCap", "JointCap",      jointCapCount, matJointCap);
 pushItem("topCap",   "TopCap",        topCapCount,   matTopCap);
 pushItem("sideCap",  "SideCap",       sideCapCount,  matSideCap);
 
-// legBoss は「脚系の小物」扱いで leg と同材質に寄せる（A1）
-pushItem("legBoss",  "LegBoss",       legCount,      matLeg);
+// legBoss は脚の組付け小物。レベリングフットでも根拠なく削除しない。
+pushItem("legBoss",  "LegBoss",       legBossCount,      matLeg);
 pushItem("leg",      "Leg", legCount,      matLeg);
+pushItem("levelingFootA", "LevelingFoot_Base", levelingACount, "IRON");
+pushItem("levelingFootB", "LevelingFoot_Extension", levelingBCount, "IRON");
+
+  const pushrodParts = (window.v3Pushrod && typeof window.v3Pushrod.countParts === "function")
+    ? window.v3Pushrod.countParts(joints)
+    : { pushrodS: 0, pushrodL: 0 };
+  pushItem("pushrodS", "Pushrod S", Number(pushrodParts.pushrodS) || 0, matTopCap);
+  pushItem("pushrodL", "Pushrod L", Number(pushrodParts.pushrodL) || 0, matTopCap);
 
 // M5 は「必要なら」扱いだったので、まずは beamNut と同系統に揃えるか、別枠を後で追加
 pushItem("m5Screw",  "M5皿ネジ",      m5ScrewCount,  matBeamNut);
@@ -1075,6 +1152,8 @@ pushItem("beamNut",  "BeamNut",       beamNutCount,  matBeamNut);
 
 // ===== 3D画面側の簡易テーブル描画（表示用に catalog から単価を引く）=====
 let totalDisplay = 0;
+let incomplete = false;
+const estimateLines = [];
 
 // [order-pricing] integrated: lengthMm fallback hardened — key 末尾の数値を安全に抽出
 function extractTrailingInt(str) {
@@ -1123,30 +1202,60 @@ items.forEach((item) => {
   }
   tdMat.textContent = matDisplay;
 
-  // オーダー品（beam_custom_/pole_custom_）は3D側ではルール未適用なので "-" のままにする
   const isCustom =
     String(item.key).startsWith("beam_custom_") ||
     String(item.key).startsWith("pole_custom_");
 
   let unitPrice = 0;
   let sub = 0;
+  let registered = true;
+  const priceMode = window.getEstimatePriceMode ? window.getEstimatePriceMode() : "retail";
 
-  // [order-pricing] integrated: オーダー（カスタム長さ）のみ calcOrderTotal の total を使用／key は type×material×L 形式をパース
-  if (isCustom && typeof window.calcOrderTotal === "function") {
+  if (typeof window.pricePartForEstimate === "function") {
+    const priced = window.pricePartForEstimate(item.key, item.material, item.qty, isCustom ? "retail" : priceMode);
+    if (priced && priced.registered) {
+      unitPrice = Number(priced.unitPrice);
+      sub = Number(priced.sub);
+      if (!Number.isFinite(unitPrice)) unitPrice = 0;
+      if (!Number.isFinite(sub)) sub = 0;
+    } else if (priced && priced.registered === false) {
+      registered = false;
+      unitPrice = null;
+      sub = null;
+      incomplete = true;
+    } else if (isCustom && typeof window.priceOrderLineFromKey === "function") {
+      try {
+        const result = window.priceOrderLineFromKey(item.key, item.material, Number(item.qty) || 0);
+        if (result) {
+          sub = result.total;
+          unitPrice = result.unitRef || 0;
+        }
+      } catch (e) {
+        console.warn("[estimate] calcOrderTotal failed:", e);
+      }
+    }
+  } else if (isCustom && typeof window.priceOrderLineFromKey === "function") {
+    const qty = Number(item.qty) || 0;
+    try {
+      const result = window.priceOrderLineFromKey(item.key, item.material, qty);
+      if (result) {
+        sub = result.total;
+        unitPrice = result.unitRef || Math.round(result.total / qty);
+      }
+    } catch (e) {
+      console.warn("[estimate] calcOrderTotal failed:", e);
+    }
+  } else if (isCustom && typeof window.calcOrderTotal === "function") {
     const keyStr = String(item.key);
     const type = keyStr.startsWith("beam_custom_") ? "BEAM" : "POLE";
     const parts = keyStr.split("_");
     let material = "IRON";
     let lengthMm = 0;
-    // 新形式: beam_custom_IRON_799 / pole_custom_BS_1000 → parts[2]=material, parts[3]=lengthMm
     if (parts.length >= 4 && parts[2] && parts[3] !== undefined) {
       material = window.normalizeMaterial?.(parts[2]) || parts[2] || "IRON";
       lengthMm = Number(parts[3]) || 0;
-      // [order-pricing] integrated: lengthMm fallback hardened
       if (!lengthMm) lengthMm = extractTrailingInt(keyStr);
     } else {
-      // 後方互換: 旧形式 beam_custom_799 — split に依存せず key 末尾の数値を拾う
-      // [order-pricing] integrated: lengthMm fallback hardened
       material = "IRON";
       lengthMm = extractTrailingInt(keyStr);
     }
@@ -1161,7 +1270,6 @@ items.forEach((item) => {
       }
     }
   } else {
-    // ★ 表示用：getPartInfo から単価を参照（材種対応）— 既製品（定尺）は従来通り
     const info =
       (typeof window.getPartInfo === "function")
         ? window.getPartInfo(item.key, item.material)
@@ -1171,12 +1279,30 @@ items.forEach((item) => {
   }
 
   const tdPrice = document.createElement("td");
-  tdPrice.textContent = unitPrice > 0 ? unitPrice.toLocaleString() : "-";
+  const missingPriceLabel = (item.key === "levelingFootA" || item.key === "levelingFootB"
+    || item.key === "pushrodS" || item.key === "pushrodL")
+    ? "単価未設定"
+    : "未登録";
+  tdPrice.textContent = registered && Number.isFinite(Number(unitPrice))
+    ? Number(unitPrice).toLocaleString()
+    : missingPriceLabel;
 
   const tdSub = document.createElement("td");
-  tdSub.textContent = sub > 0 ? sub.toLocaleString() : "-";
+  tdSub.textContent = registered && Number.isFinite(Number(sub))
+    ? Number(sub).toLocaleString()
+    : "—";
 
-  if (sub > 0) totalDisplay += sub;
+  if (registered && Number.isFinite(Number(sub))) totalDisplay += Number(sub);
+
+  estimateLines.push({
+    key: item.key,
+    name: tdName.textContent,
+    qty: Number(item.qty) || 0,
+    material: matDisplay,
+    unitPrice: registered ? Number(unitPrice) : null,
+    sub: registered ? Number(sub) : null,
+    registered: registered,
+  });
 
   tr.appendChild(tdName);
   tr.appendChild(tdQty);
@@ -1228,7 +1354,9 @@ try {
 // 3D側合計（表示用）
 const totalEl = document.getElementById("total");
 if (totalEl) {
-  totalEl.textContent = `合計：${totalDisplay.toLocaleString()} 円（税込・参考価格）`;
+  totalEl.textContent = incomplete
+    ? "合計：算出不可"
+    : `合計：${totalDisplay.toLocaleString()} 円（税込・参考価格）`;
 }
 
 // ===== 見積もり画面へ渡すデータ（key+name+qty+material） =====
@@ -1256,7 +1384,12 @@ window.currentEstimateParts = (items || []).map((it) => {
 });
 
 // ★ 3D側で算出した参考合計（estimate.html へ渡す）
-window.currentEstimateTotal = totalDisplay;
+window.currentEstimateIncomplete = !!incomplete;
+window.currentEstimateTotal = incomplete ? null : totalDisplay;
+window.currentEstimateLines = estimateLines;
+try { window.v3NorthSyncTotal && window.v3NorthSyncTotal(); } catch (e) {}
+try { window.v3EstimatePanel && window.v3EstimatePanel.refresh && window.v3EstimatePanel.refresh(); } catch (e) {}
+try { window.syncEstimatePrintButton && window.syncEstimatePrintButton(); } catch (e) {}
   if (!window.hasEverRendered) {
     window.hasEverRendered = true;
     window.isDirty = false;
@@ -1291,7 +1424,9 @@ function buildEstimatePayload() {
   }
 
   const rawParts = window.currentEstimateParts || [];
-  const total = window.currentEstimateTotal ?? 0;
+  const total = window.currentEstimateIncomplete
+    ? null
+    : (Number.isFinite(Number(window.currentEstimateTotal)) ? Number(window.currentEstimateTotal) : 0);
 
   // estimate.html に渡す正規化データ
   const parts = rawParts.map((p) => ({
@@ -1305,53 +1440,130 @@ function buildEstimatePayload() {
 /**
  * 見積もり画面（estimate.html）へデータを送って開く
  */
+window.__ESTIMATE_PRICE_MODE__ = window.__ESTIMATE_PRICE_MODE__ || "retail";
+
+window.getEstimatePriceMode = function getEstimatePriceMode() {
+  if (typeof window.isCubeRackStaffMode === "function" && !window.isCubeRackStaffMode()) {
+    return "retail";
+  }
+  return window.__ESTIMATE_PRICE_MODE__ === "wholesale" ? "wholesale" : "retail";
+};
+
+window.resetEstimatePriceMode = function resetEstimatePriceMode() {
+  window.__ESTIMATE_PRICE_MODE__ = "retail";
+  window.currentEstimateIncomplete = false;
+};
+
+window.setEstimatePriceMode = function setEstimatePriceMode(mode) {
+  const next = mode === "wholesale" ? "wholesale" : "retail";
+  if (next === "wholesale") {
+    if (typeof window.isCubeRackStaffMode === "function" && !window.isCubeRackStaffMode()) {
+      return { ok: false, reason: "staff" };
+    }
+  }
+  window.__ESTIMATE_PRICE_MODE__ = next;
+  if (typeof window.calcAndRenderEstimate === "function") {
+    try { window.calcAndRenderEstimate(); } catch (_) {}
+  }
+  return { ok: true, mode: next };
+};
+
+window.hasIncompleteEstimatePrices = function hasIncompleteEstimatePrices() {
+  if (window.currentEstimateIncomplete === true) return true;
+  const lines = window.currentEstimateLines;
+  if (Array.isArray(lines) && lines.some(function (l) { return l && l.registered === false; })) {
+    return true;
+  }
+  if (window.getEstimatePriceMode && window.getEstimatePriceMode() === "wholesale"
+      && typeof window.listUnregisteredWholesale === "function") {
+    return window.listUnregisteredWholesale(window.currentEstimateParts || []).length > 0;
+  }
+  return false;
+};
+
+window.syncEstimatePrintButton = function syncEstimatePrintButton() {
+  const btn = document.getElementById("v3-cmd-pop-print");
+  if (!btn) return;
+  const incomplete = window.hasIncompleteEstimatePrices && window.hasIncompleteEstimatePrices();
+  btn.disabled = false;
+  btn.setAttribute("aria-disabled", "false");
+  btn.title = incomplete
+    ? "単価未設定の部材があります。見積書は算出不可として開きます。"
+    : "見積書を確認して印刷します";
+};
+
+window.buildDraftEstimatePayload = function () {
+  const partsWithMaterial = (window.currentEstimateParts || []).map((p) => {
+    const key = p?.key || "";
+    let material;
+    if (key.startsWith("wallBracket_")) {
+      material = "AL";
+    } else if (key.startsWith("shelfBoard_") || key.startsWith("wallPanel_")) {
+      material = p?.material || "足場板";
+    } else {
+      material = window.normalizeMaterial(p?.material || "IRON");
+    }
+    return {
+      key: key,
+      name: p?.name || null,
+      qty: Number(p?.qty) || 0,
+      material: material,
+    };
+  });
+  const priceMode = window.getEstimatePriceMode ? window.getEstimatePriceMode() : "retail";
+  const incomplete = window.hasIncompleteEstimatePrices && window.hasIncompleteEstimatePrices();
+  const total = incomplete
+    ? null
+    : (Number.isFinite(Number(window.currentEstimateTotal)) ? Number(window.currentEstimateTotal) : 0);
+  return {
+    parts: partsWithMaterial,
+    total: total,
+    priceMode: priceMode,
+    lines: Array.isArray(window.currentEstimateLines) ? window.currentEstimateLines : [],
+    incomplete: !!incomplete,
+  };
+};
+
 window.sendToEstimate = function (e) {
-  // ★ ここが重要：他の click ハンドラを止める
   e?.preventDefault?.();
   e?.stopPropagation?.();
   e?.stopImmediatePropagation?.();
 
-// ===== 見積書へ渡す（localStorage: draftEstimate）=====
-// ★ material と name を必ず含める（estimate.html 側で材種別単価を引くため、nameは表示用）
-// 棚板/壁板/壁板金物の場合はnormalizeMaterialを通さない（材質名をそのまま使用）
-const partsWithMaterial = (window.currentEstimateParts || []).map((p) => {
-  const key = p?.key || "";
-  let material;
-  if (key.startsWith("wallBracket_")) {
-    // 壁板金物は常に"AL"
-    material = "AL";
-  } else if (key.startsWith("shelfBoard_") || key.startsWith("wallPanel_")) {
-    // 棚板/壁板はそのまま使用（normalizeMaterialを通さない）
-    material = p?.material || "足場板";
-  } else {
-    // その他の部材はnormalizeMaterialを通す
-    material = window.normalizeMaterial(p?.material || "IRON");
+  if (typeof window.calcAndRenderEstimate === "function") {
+    try { window.calcAndRenderEstimate(); } catch (_) {}
   }
-  
-  return {
-    key: key,
-    name: p?.name || null,
-    qty: Number(p?.qty) || 0,
-    material: material,
-  };
-});
+  try { window.syncEstimatePrintButton && window.syncEstimatePrintButton(); } catch (_) {}
 
-const payload = {
-  parts: partsWithMaterial,
-  total: Number(window.currentEstimateTotal) || 0,
-};
+  const payload = window.buildDraftEstimatePayload();
+  localStorage.setItem("draftEstimate", JSON.stringify(payload));
 
-localStorage.setItem("draftEstimate", JSON.stringify(payload));
-
-  const win = window.open("estimate.html", "_blank"); // featuresは付けない
-if (win) {
-  try { win.opener = null; } catch (_) {}
-} else {
-  alert(
-    "見積画面を別タブで開けませんでした（ポップアップがブロックされています）。\n" +
-    "このサイトのポップアップを許可してください。"
-  );
-}
+  const win = window.open("estimate.html", "_blank");
+  if (win) {
+    try {
+      const staff = typeof window.isCubeRackStaffMode === "function" && window.isCubeRackStaffMode();
+      if (staff) {
+        const stock = {};
+        (payload.lines || []).forEach(function (row) {
+          const key = String(row && row.key || "") + "\t" + String(row && row.material || "");
+          const label = (window.v3EstimatePanel && typeof window.v3EstimatePanel.stockLabel === "function")
+            ? window.v3EstimatePanel.stockLabel(row)
+            : "—";
+          stock[key] = label;
+        });
+        win.sessionStorage.setItem("cuberack_print_show_stock", "1");
+        win.sessionStorage.setItem("cuberack_print_stock", JSON.stringify(stock));
+      } else {
+        win.sessionStorage.removeItem("cuberack_print_show_stock");
+        win.sessionStorage.removeItem("cuberack_print_stock");
+      }
+    } catch (_) {}
+    try { win.opener = null; } catch (_) {}
+  } else {
+    alert(
+      "見積画面を別タブで開けませんでした（ポップアップがブロックされています）。\n" +
+      "このサイトのポップアップを許可してください。"
+    );
+  }
   return false;
 };
 
@@ -1370,6 +1582,99 @@ window.REAL_RADIUS = REAL_RADIUS;
 window.REAL_STACK = REAL_STACK;
 
 window.addEventListener("cuberack:prices-loaded", () => {
+  hidePriceRefreshError();
+  if (typeof window.calcAndRenderEstimate === "function") {
+    try { window.calcAndRenderEstimate(); } catch (_) {}
+  }
+});
+
+let priceRefreshBusy = false;
+let priceRefreshAt = 0;
+
+function hidePriceRefreshError() {
+  const el = document.getElementById("v3-price-refresh-error");
+  if (el) el.classList.add("hidden");
+}
+
+function showPriceRefreshError() {
+  let el = document.getElementById("v3-price-refresh-error");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "v3-price-refresh-error";
+    el.className = "v3-price-refresh-error";
+    el.setAttribute("role", "alert");
+    el.innerHTML = '<span>最新の価格を取得できませんでした。</span><button type="button" id="v3-price-refresh-retry">再試行</button>';
+    const north = document.getElementById("v3-north");
+    if (north && north.parentNode) north.parentNode.insertBefore(el, north.nextSibling);
+    else document.body.appendChild(el);
+    const retry = el.querySelector("#v3-price-refresh-retry");
+    if (retry) {
+      retry.addEventListener("click", function () {
+        window.refreshEstimatePrices({ reason: "retry" });
+      });
+    }
+  }
+  el.classList.remove("hidden");
+}
+
+window.refreshEstimatePrices = async function refreshEstimatePrices(options) {
+  if (priceRefreshBusy) return priceRefreshBusy;
+  const now = Date.now();
+  if (now - priceRefreshAt < 800) return { ok: true, skipped: true };
+  const loader = window.refreshPriceCatalog || window.loadPriceCatalog;
+  if (typeof loader !== "function") return { ok: false, reason: "noloader" };
+  priceRefreshAt = now;
+  const task = (async function () {
+    try {
+      const result = await loader.call(window, {
+        force: true,
+        skipCache: true,
+        allowStale: false,
+      });
+      if (result && result.ok === false) {
+        showPriceRefreshError();
+        return result;
+      }
+      hidePriceRefreshError();
+      window.__PRICE_REFRESH_ARMED__ = false;
+      if (typeof window.calcAndRenderEstimate === "function") {
+        try { window.calcAndRenderEstimate(); } catch (_) {}
+      }
+      return result || { ok: true };
+    } catch (e) {
+      showPriceRefreshError();
+      return { ok: false, error: e };
+    } finally {
+      priceRefreshBusy = false;
+    }
+  })();
+  priceRefreshBusy = task;
+  return task;
+};
+
+window.addEventListener("cuberack:prices-error", function () {
+  showPriceRefreshError();
+});
+
+window.addEventListener("pageshow", function (ev) {
+  if (ev && ev.persisted) window.refreshEstimatePrices({ reason: "pageshow" });
+});
+
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState !== "visible") return;
+  if (!window.__PRICE_REFRESH_ARMED__) return;
+  window.refreshEstimatePrices({ reason: "visible" });
+});
+
+window.addEventListener("message", function (ev) {
+  if (ev.origin !== window.location.origin) return;
+  const type = ev.data && ev.data.type;
+  if (type !== "cuberack:prices-saved" && type !== "cuberack:price-admin-closed") return;
+  window.refreshEstimatePrices({ reason: type });
+});
+
+window.addEventListener("cuberack:staff-mode-disabled", () => {
+  window.resetEstimatePriceMode();
   if (typeof window.calcAndRenderEstimate === "function") {
     try { window.calcAndRenderEstimate(); } catch (_) {}
   }
