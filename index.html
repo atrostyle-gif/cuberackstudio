@@ -891,6 +891,205 @@
       cursor:grab;
       touch-action:none;
     }
+    .v3-leg-bulk-menu{
+      position:fixed;
+      z-index:260;
+      min-width:148px;
+      padding:6px;
+      border-radius:10px;
+      background:#0f172a;
+      border:1px solid #334155;
+      box-shadow:0 12px 28px rgba(0,0,0,.45);
+      display:flex;
+      flex-direction:column;
+      gap:4px;
+    }
+    .v3-leg-bulk-menu[hidden]{ display:none !important; }
+    .v3-leg-bulk-menu button{
+      appearance:none;
+      border:0;
+      outline:none;
+      background:transparent;
+      color:#e2e8f0;
+      text-align:left;
+      padding:8px 10px;
+      border-radius:8px;
+      font-size:12px;
+      font-weight:600;
+      cursor:pointer;
+      box-shadow:none;
+    }
+    .v3-leg-bulk-menu button:hover{ background:#1e293b; }
+    .v3-leg-bulk-menu button:focus{ outline:none; box-shadow:none; }
+    .v3-leg-bulk-menu button:focus-visible{
+      outline:2px solid #61A0FF;
+      outline-offset:1px;
+    }
+    #v3-leg-select-hud{
+      position:fixed;
+      left:50%;
+      bottom:18px;
+      transform:translateX(-50%);
+      z-index:240;
+      background:#0f172a;
+      border:1px solid #334155;
+      border-radius:12px;
+      box-shadow:0 10px 28px rgba(0,0,0,.4);
+      padding:8px 10px;
+      color:#e2e8f0;
+    }
+    #v3-leg-select-hud[hidden]{ display:none !important; }
+    #v3-leg-select-hud .v3-leg-select-hud-main{
+      display:flex;
+      align-items:center;
+      gap:8px;
+      flex-wrap:wrap;
+      font-size:12px;
+      font-weight:700;
+    }
+    #v3-leg-select-hud button{
+      appearance:none;
+      border:1px solid #334155;
+      background:#1e293b;
+      color:#e2e8f0;
+      border-radius:8px;
+      padding:6px 10px;
+      font-size:12px;
+      font-weight:700;
+      cursor:pointer;
+    }
+    #v3-leg-select-hud button:hover{ background:#334155; }
+    #v3-leg-select-hud button:focus{ outline:none; }
+    #v3-leg-select-hud button:focus-visible{
+      outline:2px solid #61A0FF;
+      outline-offset:1px;
+    }
+    #v3-leg-bulk-edit{
+      display:none;
+      position:fixed;
+      inset:0;
+      z-index:250;
+      align-items:center;
+      justify-content:center;
+      background:rgba(15,23,42,.45);
+      padding:12px;
+      box-sizing:border-box;
+    }
+    #v3-leg-bulk-edit.is-open{ display:flex; }
+    #v3-leg-bulk-edit .v3-leg-bulk-dialog{
+      width:min(420px, calc(100vw - 24px));
+      background:#0f172a;
+      color:#e2e8f0;
+      border:1px solid #334155;
+      border-radius:12px;
+      box-shadow:0 16px 40px rgba(0,0,0,.4);
+      overflow:hidden;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-body{
+      padding:12px 14px 14px;
+      font-size:13px;
+      line-height:1.4;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-section{ margin:0 0 12px; }
+    #v3-leg-bulk-edit .v3-leg-bulk-label{
+      font-weight:700;
+      margin:0 0 6px;
+      color:#93c5fd;
+      font-size:12px;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-radio{
+      display:flex;
+      align-items:center;
+      gap:8px;
+      margin:0 0 6px;
+      font-weight:600;
+      color:#e2e8f0;
+      cursor:pointer;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-radio.is-disabled{
+      opacity:.45;
+      cursor:not-allowed;
+    }
+    #v3-leg-bulk-edit input[type="radio"]{
+      appearance:auto;
+      -webkit-appearance:radio;
+      width:16px;
+      height:16px;
+      min-width:16px;
+      min-height:16px;
+      margin:0;
+      accent-color:#61A0FF;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-b-wrap{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      margin:0 0 12px;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-b-wrap[hidden]{ display:none !important; }
+    #v3-leg-bulk-edit .v3-leg-bulk-b-label{ font-weight:600; }
+    #v3-leg-bulk-edit .v3-leg-bulk-stepper{
+      display:inline-flex;
+      align-items:center;
+      gap:6px;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-stepper button{
+      width:28px;
+      height:28px;
+      border-radius:8px;
+      border:1px solid #334155;
+      background:#1e293b;
+      color:#e2e8f0;
+      cursor:pointer;
+    }
+    #v3-leg-bulk-edit #v3-leg-bulk-b{
+      width:64px;
+      height:28px;
+      text-align:center;
+      border-radius:8px;
+      border:1px solid #334155;
+      background:#0b1220;
+      color:#e2e8f0;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-summary{
+      white-space:pre-line;
+      margin:0 0 12px;
+      padding:8px 10px;
+      border-radius:8px;
+      background:#1e3a5f;
+      border:1px solid #61A0FF;
+      color:#93c5fd;
+      font-size:12px;
+      font-weight:600;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-actions{
+      display:flex;
+      justify-content:flex-end;
+      gap:8px;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-cancel,
+    #v3-leg-bulk-edit .v3-leg-bulk-apply{
+      min-width:96px;
+      height:34px;
+      border-radius:8px;
+      border:1px solid #334155;
+      font-weight:700;
+      cursor:pointer;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-cancel{
+      background:#1e293b;
+      color:#e2e8f0;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-apply{
+      background:#1d4ed8;
+      border-color:#2563eb;
+      color:#eff6ff;
+    }
+    #v3-leg-bulk-edit .v3-leg-bulk-apply:disabled{
+      opacity:.4;
+      cursor:not-allowed;
+    }
     .v3-cad-btn.is-dragging{
       opacity:.4;
     }
@@ -1670,6 +1869,18 @@
       font-weight:800;
       white-space:nowrap;
     }
+    .v3-measure-kind{
+      color:#94a3b8;
+      font-size:9px;
+      font-weight:700;
+      letter-spacing:0.02em;
+      line-height:1;
+    }
+    .v3-measure-mm{
+      font-size:11px;
+      font-weight:800;
+      color:#f8fafc;
+    }
     .v3-measure-ax{
       display:inline-flex;
       min-width:16px;
@@ -2157,6 +2368,251 @@
       color:#e2e8f0;
     }
     .v3-cmd-pop-x:hover{ background:#1e293b; }
+
+    /* 脚部設定: 汎用 input{width:100%;height:44px} がラジオに当たるのをこのダイアログ内だけ打ち消す */
+    #v3-foot-edit{
+      display:none;
+      position:fixed;
+      inset:0;
+      z-index:240;
+      align-items:center;
+      justify-content:center;
+      background:rgba(15,23,42,.45);
+      padding:12px;
+      box-sizing:border-box;
+    }
+    #v3-foot-edit.is-open{ display:flex; }
+    #v3-foot-edit .v3-foot-dialog{
+      width:min(420px, calc(100vw - 24px));
+      max-width:440px;
+      background:#0f172a;
+      color:#e2e8f0;
+      border:1px solid #334155;
+      border-radius:12px;
+      box-shadow:0 16px 40px rgba(0,0,0,.4);
+      overflow:hidden;
+    }
+    #v3-foot-edit .v3-cmd-pop-titlebar{ cursor:default; }
+    #v3-foot-edit .v3-foot-body{
+      padding:12px 14px 14px;
+      font-size:13px;
+      line-height:1.4;
+    }
+    #v3-foot-edit .v3-foot-radios{
+      display:flex;
+      flex-direction:column;
+      gap:8px;
+      margin:0 0 12px;
+    }
+    #v3-foot-edit .v3-foot-radio{
+      display:flex;
+      flex-direction:row;
+      align-items:center;
+      justify-content:flex-start;
+      gap:8px;
+      margin:0;
+      padding:0;
+      font-weight:600;
+      white-space:nowrap;
+      color:#e2e8f0;
+      cursor:pointer;
+    }
+    #v3-foot-edit input[type="radio"]{
+      appearance:auto;
+      -webkit-appearance:radio;
+      width:16px;
+      height:16px;
+      min-width:16px;
+      min-height:16px;
+      max-width:16px;
+      max-height:16px;
+      margin:0;
+      padding:0;
+      flex:none;
+      border:none;
+      border-radius:0;
+      background:transparent;
+      box-shadow:none;
+      accent-color:#61A0FF;
+    }
+    #v3-foot-edit input[type="radio"]:hover,
+    #v3-foot-edit input[type="radio"]:focus{
+      border:none;
+      box-shadow:none;
+      outline:2px solid #61A0FF;
+      outline-offset:2px;
+    }
+    #v3-foot-edit .v3-foot-b-wrap{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      margin:0 0 12px;
+    }
+    #v3-foot-edit .v3-foot-b-wrap[hidden]{ display:none !important; }
+    #v3-foot-edit .v3-foot-b-label{
+      flex:1;
+      min-width:0;
+      font-weight:600;
+      white-space:nowrap;
+    }
+    #v3-foot-edit .v3-foot-stepper{
+      display:flex;
+      align-items:center;
+      gap:4px;
+      flex:none;
+    }
+    #v3-foot-edit .v3-foot-stepper button{
+      width:32px;
+      height:32px;
+      min-width:32px;
+      padding:0;
+      margin:0;
+      border:1px solid #334155;
+      border-radius:8px;
+      background:#1e293b;
+      color:#e2e8f0;
+      font-size:16px;
+      line-height:1;
+      font-weight:600;
+    }
+    #v3-foot-edit .v3-foot-stepper button:hover{ background:#334155; }
+    #v3-foot-edit .v3-foot-stepper input[type="number"]{
+      width:52px;
+      height:32px;
+      min-width:52px;
+      margin:0;
+      padding:0 4px;
+      text-align:center;
+      border:1px solid #334155;
+      border-radius:6px;
+      background:#1e293b;
+      color:#e2e8f0;
+      font-size:13px;
+      box-shadow:none;
+      -moz-appearance:textfield;
+    }
+    #v3-foot-edit .v3-foot-stepper input[type="number"]::-webkit-outer-spin-button,
+    #v3-foot-edit .v3-foot-stepper input[type="number"]::-webkit-inner-spin-button{
+      -webkit-appearance:none;
+      margin:0;
+    }
+    #v3-foot-edit .v3-foot-ext{
+      margin:0 0 6px;
+      padding:8px 10px;
+      border-radius:8px;
+      background:#1e3a5f;
+      border:1px solid #61A0FF;
+      color:#93c5fd;
+      font-size:14px;
+      font-weight:700;
+      letter-spacing:0.01em;
+    }
+    #v3-foot-edit .v3-foot-note{
+      margin:0;
+      color:#94a3b8;
+      font-size:11px;
+      line-height:1.4;
+    }
+
+    /* 上部設定（Pushrod）: 脚部設定と同一デザイン。汎用 input 指定はこのダイアログ内だけ打ち消す */
+    #v3-pushrod-edit{
+      display:none;
+      position:fixed;
+      inset:0;
+      z-index:240;
+      align-items:center;
+      justify-content:center;
+      background:rgba(15,23,42,.45);
+      padding:12px;
+      box-sizing:border-box;
+    }
+    #v3-pushrod-edit.is-open{ display:flex; }
+    #v3-pushrod-edit .v3-pushrod-dialog{
+      width:min(420px, calc(100vw - 24px));
+      max-width:440px;
+      background:#0f172a;
+      color:#e2e8f0;
+      border:1px solid #334155;
+      border-radius:12px;
+      box-shadow:0 16px 40px rgba(0,0,0,.4);
+      overflow:hidden;
+    }
+    #v3-pushrod-edit .v3-cmd-pop-titlebar{ cursor:default; }
+    #v3-pushrod-edit .v3-pushrod-body{
+      padding:12px 14px 14px;
+      font-size:13px;
+      line-height:1.4;
+    }
+    #v3-pushrod-edit .v3-pushrod-radios{
+      display:flex;
+      flex-direction:column;
+      gap:8px;
+      margin:0 0 12px;
+    }
+    #v3-pushrod-edit .v3-pushrod-radio{
+      display:flex;
+      flex-direction:row;
+      align-items:center;
+      justify-content:flex-start;
+      gap:8px;
+      margin:0;
+      padding:0;
+      font-weight:600;
+      white-space:nowrap;
+      color:#e2e8f0;
+      cursor:pointer;
+    }
+    #v3-pushrod-edit input[type="radio"]{
+      appearance:auto;
+      -webkit-appearance:radio;
+      width:16px;
+      height:16px;
+      min-width:16px;
+      min-height:16px;
+      max-width:16px;
+      max-height:16px;
+      margin:0;
+      padding:0;
+      flex:none;
+      border:none;
+      border-radius:0;
+      background:transparent;
+      box-shadow:none;
+      accent-color:#61A0FF;
+    }
+    #v3-pushrod-edit input[type="radio"]:hover,
+    #v3-pushrod-edit input[type="radio"]:focus{
+      border:none;
+      box-shadow:none;
+      outline:2px solid #61A0FF;
+      outline-offset:2px;
+    }
+    #v3-pushrod-edit .v3-pushrod-info[hidden]{ display:none !important; }
+    #v3-pushrod-edit .v3-pushrod-ext{
+      margin:0 0 8px;
+      padding:8px 10px;
+      border-radius:8px;
+      background:#1e3a5f;
+      border:1px solid #61A0FF;
+      color:#93c5fd;
+      font-size:14px;
+      font-weight:700;
+      letter-spacing:0.01em;
+    }
+    #v3-pushrod-edit .v3-pushrod-row{
+      margin:0 0 4px;
+      color:#e2e8f0;
+      font-size:13px;
+      font-weight:600;
+    }
+    #v3-pushrod-edit .v3-pushrod-note{
+      margin:8px 0 0;
+      color:#94a3b8;
+      font-size:11px;
+      line-height:1.4;
+    }
+
     .v3-cmd-pop-body{ padding:12px; font-size:12px; }
     .v3-cmd-pop-body label{ display:block; font-weight:700; margin-bottom:6px; }
     .v3-cmd-pop-body label.v3-set-field{ display:flex; font-weight:600; margin-bottom:0; }
@@ -4288,6 +4744,10 @@
   font-size: 12px;
   color: #6b7280;
 }
+.drawing-toolbar__hint.is-error{
+  color: #b91c1c;
+  font-weight: 700;
+}
 
 /* 製作数入力：テンキー用にスピナー（上下ボタン）を非表示 */
 .input-no-spinner::-webkit-outer-spin-button,
@@ -4371,7 +4831,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
       </button>
       <button type="button" id="v3-north-ver" class="v3-north-ver" data-north-id="version" title="バージョン情報" aria-label="バージョン情報" aria-haspopup="dialog" aria-expanded="false">
-        <span id="v3-north-ver-product" class="v3-north-ver-product">v3.1.0</span><span id="v3-north-ver-phase" class="v3-north-ver-phase" hidden></span>
+        <span id="v3-north-ver-product" class="v3-north-ver-product">v3.2.0</span><span id="v3-north-ver-phase" class="v3-north-ver-phase" hidden></span>
       </button>
     </div>
     <div id="v3-north-insert" class="v3-north-insert" hidden></div>
@@ -4549,7 +5009,7 @@
     <section class="card">
       <div class="card-header">
         <h1 id="page-title">CubeRackStudio</h1>
-        <span class="app-version" aria-hidden="true">v3.1.0</span>
+        <span class="app-version" aria-hidden="true">v3.2.0</span>
       </div>
       <!-- ここ：サブ説明文を削除 -->
     </section>
@@ -5029,23 +5489,23 @@
   <!-- パーツカタログ -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="js/config/pricing-config.js"></script>
-  <script src="js/data/parts-catalog.js?v=20261109-beam500"></script>
-  <script src="js/data/price-loader.js?v=20261109-beam500"></script>
+  <script src="js/data/parts-catalog.js?v=20261203-footw"></script>
+  <script src="js/data/price-loader.js?v=20261203-footw"></script>
 
   <!-- ユーティリティ -->
   <script src="js/utils/common.js?v=20261023-dec1"></script>
   <script src="js/utils/helpers.js?v=20261023-dec1"></script>
   
   <!-- 寸法計算ユーティリティ（3D表示・図面で共通使用） -->
-  <script src="js/app/dimension-utils.js?v=20261028-sku1"></script>
-  <script src="js/app/drawing-math.js?v=20261027-m109"></script>
-  <script src="js/utils/shelf-brackets.js"></script>
+  <script src="js/app/dimension-utils.js?v=20261203-v320"></script>
+  <script src="js/app/drawing-math.js?v=20261203-v320"></script>
+  <script src="js/utils/shelf-brackets.js?v=20261203-v320"></script>
 
   <!-- コア機能 -->
   <script src="js/core/scene.js?v=20261023-perf1"></script>
   <script src="js/core/materials.js"></script>
   <script src="js/core/mesh.js?v=20261023-perf1"></script>
-  <script src="js/core/v3-instance-pool.js?v=20261028-sku1"></script>
+  <script src="js/core/v3-instance-pool.js?v=20261203-v320"></script>
 
   <!-- 状態管理 -->
   <!-- V3 Phase 1: 安定ID生成/補完ユーティリティ（state.js より先に読み込む） -->
@@ -5055,10 +5515,13 @@
   <script src="js/state/state.js?v=20261026-pick3"></script>
 
   <!-- パーツ操作 -->
-  <script src="js/parts/joints.js?v=20261027-msdel1"></script>
+  <script src="js/parts/joints.js?v=20261202-fix2"></script>
   <script src="js/parts/connectors.js?v=20261027-m109"></script>
-  <script src="js/parts/legs.js?v=20261027-h1"></script>
-  <script src="js/parts/boards.js?v=20261026-board1"></script>
+  <script src="js/parts/legs.js?v=20261202-foot1"></script>
+  <script src="js/app/v3-leveling-foot.js?v=20261203-v320"></script>
+  <script src="js/app/v3-leg-bulk.js?v=20261203-v320"></script>
+  <script src="js/app/v3-pushrod.js?v=20261203-v320"></script>
+  <script src="js/parts/boards.js?v=20261203-v320"></script>
   <!-- Developer-only structural reference calculation; does not alter CAD, pricing, or saved data. -->
   <script src="js/structural/engine.js?v=20261023-struct1"></script>
   <script src="js/features/structural-analysis.js?v=20261023-struct1"></script>
@@ -5069,9 +5532,9 @@
 
   <!-- Features -->
   <script src="js/app/order-pricing.js?v=20261027-order1"></script>
-  <script src="js/features/estimate.js?v=20261028-est1"></script>
+  <script src="js/features/estimate.js?v=20261203-v320"></script>
   <script src="js/app/drawing-view.js?v=20261023-dw14"></script>
-  <script src="js/app/drawing-capture.js?v=20261028-sku1"></script>
+  <script src="js/app/drawing-capture.js?v=20261203-v320"></script>
   <!-- 在庫照合（estimate の currentEstimateParts を参照するため estimate の後） -->
   <script src="js/lib/stockImport.js"></script>
   <script src="js/lib/stockCompare.js?v=20261022-bs1"></script>
@@ -5079,9 +5542,9 @@
   <script src="js/features/stock-reconcile.js?v=20261022-bs1"></script>
   <script src="js/features/bs-stock.js?v=20261022-cad5"></script>
   <script src="js/features/autolayout.js?v=20261028-raise2"></script>
-  <script src="js/features/file.js?v=20261027-sku1"></script>
-  <script src="js/features/history.js?v=20261022-cad5"></script>
-  <script src="js/features/display.js"></script>
+  <script src="js/features/file.js?v=20261203-v320"></script>
+  <script src="js/features/history.js?v=20261202-st1"></script>
+  <script src="js/features/display.js?v=20261202-floor1"></script>
 
   <!-- main -->
   <script>window.ADMIN_MENU_OPTIONS = { stockMode: "embedded" };</script>
@@ -5089,38 +5552,42 @@
   <script src="staff-config.js"></script>
   <script src="js/ui/staff-collab-mode.js"></script>
   <script src="js/ui/v3-rotate-math.js"></script>
-  <script src="js/ui/v3-place-pick.js?v=20261026-board1"></script>
-  <script src="main.js?v=20261028-sku1"></script>
+  <script src="js/ui/v3-place-pick.js?v=20261202-fix2"></script>
+  <script src="js/app/drawing-handoff.js?v=20261203-v320"></script>
+  <script src="main.js?v=20261203-v320"></script>
   <!-- CUI-1 シェルは main.js の左バー生成後に載せる -->
   <script src="js/ui/v3-shell.js"></script>
-  <script src="js/ui/v3-app-info.js?v=20261027-v31"></script>
-  <script src="js/ui/v3-layout-store.js?v=20261027-pub1"></script>
-  <script src="js/ui/v3-north.js?v=20261027-v31"></script>
+  <script src="js/ui/v3-app-info.js?v=20261203-v320"></script>
+  <script src="js/ui/v3-layout-store.js?v=20261202-st1"></script>
+  <script src="js/ui/v3-north.js?v=20261203-v320"></script>
   <script src="js/ui/v3-workspace-ui.js?v=20261027-pub1"></script>
   <script src="js/features/structural-visualization.js?v=20261023-struct5"></script>
   <script src="js/ui/v3-user-axes.js?v=20261022-cad5b"></script>
   <script src="js/ui/v3-material-panel.js?v=20261022-cad5"></script>
   <script src="js/ui/v3-structural-panel.js?v=20261023-struct5"></script>
-  <script src="js/ui/v3-cad-toolbar.js?v=20261027-pub3"></script>
+  <script src="js/ui/v3-cad-toolbar.js?v=20261203-v320"></script>
   <script src="js/ui/v3-autolayout-panel.js?v=20261028-raise6"></script>
-  <script src="js/ui/v3-cad-ops.js?v=20261027-meas3"></script>
-  <script src="js/ui/v3-rotate-mode.js?v=20261026-rail1"></script>
+  <script src="js/ui/v3-cad-ops.js?v=20261203-dbl2"></script>
+  <script src="js/ui/v3-rotate-mode.js?v=20261202-st1"></script>
   <script src="js/ui/v3-radial-menu.js"></script>
   <script src="js/ui/v3-view-nav.js"></script>
   <script src="js/ui/v3-layer-panel.js?v=20261026-ui1"></script>
   <script src="js/ui/v3-east-rail.js?v=20261026-len2"></script>
-  <script src="js/ui/v3-multi-select.js?v=20261027-msdel1"></script>
+  <script src="js/ui/v3-multi-select.js?v=20261202-fix2"></script>
   <script src="js/ui/v3-settings-panel.js?v=20261016-ui"></script>
-  <script src="js/ui/v3-estimate-panel.js?v=20261028-est1"></script>
-  <script src="js/ui/v3-length-panel.js?v=20261026-board2"></script>
+  <script src="js/ui/v3-estimate-panel.js?v=20261202-rod2"></script>
+  <script src="js/ui/v3-length-panel.js?v=20261202-st1"></script>
   <script src="js/ui/v3-connector-normalize.js?v=20261027-h1"></script>
   <script src="js/ui/v3-connect-panel.js?v=20261027-h1"></script>
   <script src="js/ui/v3-move-gap.js?v=20261022-cad5"></script>
-  <script src="js/ui/v3-move-gizmo.js?v=20261026-rail1"></script>
+  <script src="js/ui/v3-move-gizmo.js?v=20261202-st1"></script>
   <script src="js/ui/v3-move-panel.js?v=20261026-rail1"></script>
-  <script src="js/ui/v3-duplicate.js?v=20261027-h1"></script>
-  <script src="js/ui/v3-measure.js?v=20261027-m109"></script>
-  <script src="js/ui/v3-rack-delete.js?v=20261022-cad5"></script>
+  <script src="js/ui/v3-duplicate.js?v=20261202-rod1"></script>
+  <script src="js/app/measure-product.js?v=20261203-v320"></script>
+  <script src="js/app/v3-product-draw.js?v=20261203-v320"></script>
+  <script src="js/app/v3-structures.js?v=20261203-v320"></script>
+  <script src="js/ui/v3-measure.js?v=20261203-v320"></script>
+  <script src="js/ui/v3-rack-delete.js?v=20261202-rod5"></script>
   <script src="js/ui/v3-diag-joint-select.js?v=20261026-diag1"></script>
 </body>
 </html>

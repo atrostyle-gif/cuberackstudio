@@ -49,6 +49,8 @@ ok("JB半高 9.1", W.getVerticalJbHalfMm() === 9.1);
 ok("LEG 12.9", W.getLegHeightMm() === 12.9);
 ok("TC 2.2", W.getTopCapHeightMm() === 2.2);
 ok("床〜JB中心 22.0", W.getFloorToBottomJbCenterMm() === 22);
+ok("製品床面 Y は -22", W.getProductFloorYMm() === -22);
+ok("製品床面は getFloorYFromBottomJointMm(0)", W.getProductFloorYMm() === W.getFloorYFromBottomJointMm(0));
 ok("LEG+JB 31.1", W.getLegJbStackMm() === 31.1);
 ok("SKU600→CAD 654", W.getPoleCadMmFromSku(600) === 654);
 ok("CAD654→SKU 600", W.getPoleSkuFromCadMm(654) === 600);
@@ -243,7 +245,7 @@ const ys50 = alJoints.map(function (j) { return j.y; }).filter(function (v, i, a
 ok("POLE50×2 の最上は CAD100 と同じ 109", Math.abs(ys50[ys50.length - 1] - 109) < 1e-9, JSON.stringify(ys50));
 
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
-ok("dimension-utils キャッシュ", indexSrc.indexOf("dimension-utils.js?v=20261028-sku1") >= 0);
+ok("dimension-utils キャッシュ", indexSrc.indexOf("dimension-utils.js?v=20261203-v320") >= 0);
 ok("autolayout キャッシュ", indexSrc.indexOf("autolayout.js?v=20261028-raise2") >= 0);
 
 buildAl({ n: 1, heights: [200], raise: true, raiseHeightMm: 50 });

@@ -194,9 +194,9 @@ ok("図面HはCAD overwriteしない", drawSrc.indexOf("summarizeRackProductHeig
   && !/Hmm = window\.calcFrameOuterHeightMm\(maxJY - minJY/.test(drawSrc));
 
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
-ok("キャッシュ m109", indexSrc.indexOf("dimension-utils.js?v=20261028-sku1") >= 0
-  && indexSrc.indexOf("estimate.js?v=20261028-est1") >= 0
-  && indexSrc.indexOf("v3-estimate-panel.js?v=20261028-est1") >= 0);
+ok("キャッシュ m109", indexSrc.indexOf("dimension-utils.js?v=20261203-v320") >= 0
+  && indexSrc.indexOf("estimate.js?v=20261203-v320") >= 0
+  && indexSrc.indexOf("v3-estimate-panel.js?v=20261202-rod2") >= 0);
 
 console.log("");
 console.log("passed=" + passed + " failed=" + failed.length);

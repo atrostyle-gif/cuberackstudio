@@ -58,6 +58,7 @@
     layers: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M32 12 L52 22 L32 32 L12 22 Z"/><path d="M12 30 L32 40 L52 30"/><path d="M12 40 L32 50 L52 40"/></svg>',
     settings: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M32.0 15.8 L35.4 16.2 L37.2 7.8 L45.5 11.2 L40.8 18.4 L43.5 20.5 L45.6 23.2 L52.8 18.5 L56.2 26.8 L47.8 28.6 L48.2 32.0 L47.8 35.4 L56.2 37.2 L52.8 45.5 L45.6 40.8 L43.5 43.5 L40.8 45.6 L45.5 52.8 L37.2 56.2 L35.4 47.8 L32.0 48.2 L28.6 47.8 L26.8 56.2 L18.5 52.8 L23.2 45.6 L20.5 43.5 L18.4 40.8 L11.2 45.5 L7.8 37.2 L16.2 35.4 L15.8 32.0 L16.2 28.6 L7.8 26.8 L11.2 18.5 L18.4 23.2 L20.5 20.5 L23.2 18.4 L18.5 11.2 L26.8 7.8 L28.6 16.2 Z"/><circle cx="32" cy="32" r="8"/></svg>',
     drawing: '<svg ' + SA + '><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8.5 13h7M8.5 16.2h4.6M8.5 9.8h2.8"/></svg>',
+    structure: '<svg ' + SA + '><path d="M4.4 16.4 12 20.2l7.6-3.8V7.6L12 3.8 4.4 7.6z"/><path d="M12 20.2V11.4"/><path d="M4.4 7.6 12 11.4l7.6-3.8"/></svg>',
   };
 
   function iconMarkup(icon) {
@@ -85,7 +86,8 @@
       items: [
         { cmd: "beam", label: "Beamを追加", desc: "Beamを追加します", icon: "beam" },
         { cmd: "pole", label: "Poleを追加", desc: "Poleを追加します", icon: "pole" },
-        { cmd: "leg", label: "Leg ON/OFF", desc: "ジョイントをクリックして脚を切り替え\nShift＋クリックでも切り替え可能", icon: "leg" },
+        { cmd: "structure", label: "構造物", desc: "直方体の外部構造物を製品実寸で配置します", icon: "structure" },
+        { cmd: "leg", label: "LEGメニュー", desc: "LEG ON/OFF と LEG設定（脚選択・一括設定）", icon: "leg" },
         { cmd: "connect", label: "接続モード", desc: "ビームで接続、またはジョイントでラックを結合します", icon: "connect" },
       ],
     },
@@ -317,8 +319,16 @@
 
   function setToolMode(mode) {
     mode = normalizeToolMode(mode);
+    if (mode !== "legSelect"
+        && window.v3LegBulk
+        && typeof window.v3LegBulk.isSelectMode === "function"
+        && window.v3LegBulk.isSelectMode()
+        && typeof window.v3LegBulk.exitSelectMode === "function") {
+      // 他モードへ移るときは選択色を残さない
+      window.v3LegBulk.exitSelectMode({ keepToolMode: true });
+    }
     window.__V3_TOOL_MODE__ = mode;
-    if (mode !== "beam" && mode !== "pole") {
+    if (mode !== "beam" && mode !== "pole" && mode !== "structure") {
       disarmAddGesture();
       try {
         if (window.v3LengthPanel && typeof window.v3LengthPanel.syncFromTool === "function") {
@@ -399,6 +409,14 @@
       return;
     }
     forceLegToolMode();
+  }
+
+  function openLegMenu(anchor) {
+    if (window.v3LegBulk && typeof window.v3LegBulk.toggleMenu === "function") {
+      window.v3LegBulk.toggleMenu(anchor || document.getElementById("v3-cad-leg"));
+      return;
+    }
+    enterLegToolMode();
   }
 
   function openEntryPopup(id, title, message, extra) {
@@ -488,8 +506,18 @@
           });
         }
         break;
+      case "structure":
+        clearExclusive();
+        setToolMode("structure");
+        if (window.v3LengthPanel && typeof window.v3LengthPanel.openAdd === "function") {
+          window.v3LengthPanel.openAdd({
+            kind: "structure",
+            anchor: document.getElementById("v3-cad-structure"),
+          });
+        }
+        break;
       case "leg":
-        enterLegToolMode();
+        openLegMenu(document.getElementById("v3-cad-leg"));
         break;
       case "connect":
         if (window.isConnectModeOn) {
@@ -591,16 +619,20 @@
         }
         break;
       case "rotPos":
-        if (window.isRotateModeOn && window.v3RotateMode && window.v3RotateMode.getAxis() >= 0) {
+        if (window.isRotateModeOn && window.v3RotateMode && (window.v3RotateMode.getAxis() >= 0 || window.v3RotateMode.hasStructureAxis?.() || window.v3Structures?.hasSelection?.())) {
           window.v3RotateMode.rotateBy(90);
+        } else if (window.v3Structures && window.v3Structures.hasSelection()) {
+          window.v3Structures.rotateBy(90);
         } else {
           clearExclusive("rotate");
           window.setRotateMode?.(true);
         }
         break;
       case "rotNeg":
-        if (window.isRotateModeOn && window.v3RotateMode && window.v3RotateMode.getAxis() >= 0) {
+        if (window.isRotateModeOn && window.v3RotateMode && (window.v3RotateMode.getAxis() >= 0 || window.v3RotateMode.hasStructureAxis?.() || window.v3Structures?.hasSelection?.())) {
           window.v3RotateMode.rotateBy(-90);
+        } else if (window.v3Structures && window.v3Structures.hasSelection()) {
+          window.v3Structures.rotateBy(-90);
         } else {
           clearExclusive("rotate");
           window.setRotateMode?.(true);
@@ -679,7 +711,7 @@
 
     document.querySelectorAll("[data-v3-cad-cmd]").forEach((btn) => {
       const cmd = btn.getAttribute("data-v3-cad-cmd");
-      let on = cmd === mode;
+      let on = cmd === mode || (cmd === "leg" && (mode === "leg" || mode === "legSelect"));
       const popCmd = pop === "layers" ? "layers" : pop === "cad-settings" ? "settings" : pop === "measure" ? "dimension" : pop;
       if (pop && (cmd === "material" || cmd === "estimate" || cmd === "layers" || cmd === "structural" || cmd === "settings" || cmd === "dimension") && cmd === popCmd) {
         on = true;
@@ -837,6 +869,11 @@
         btn.setAttribute("aria-label", item.label);
         btn.setAttribute("aria-pressed", "false");
         btn.innerHTML = iconMarkup(item.icon);
+        if (item.cmd === "leg") {
+          btn.setAttribute("aria-haspopup", "menu");
+          btn.setAttribute("aria-expanded", "false");
+          btn.title = "LEGメニュー";
+        }
         btn.addEventListener("click", function (ev) {
           ev.preventDefault();
           hideCadTip();
@@ -1019,13 +1056,27 @@
     groups.forEach(function (g) {
       const items = g.querySelector(".v3-cad-group-items");
       if (!items) return;
-      const btns = Array.prototype.slice.call(items.querySelectorAll("[data-v3-cad-cmd]"));
-      btns.sort(function (a, b) {
+      const units = [];
+      Array.prototype.forEach.call(items.children || [], function (child) {
+        if (!child || child.nodeType !== 1) return;
+        if (child.getAttribute && child.getAttribute("data-v3-cad-cmd")) {
+          units.push(child);
+          return;
+        }
+        if (child.classList && child.classList.contains("v3-cad-split")) {
+          const inner = child.querySelector && child.querySelector("[data-v3-cad-cmd]");
+          if (inner) units.push(inner);
+        }
+      });
+      units.sort(function (a, b) {
         const ia = index[a.getAttribute("data-v3-cad-cmd")];
         const ib = index[b.getAttribute("data-v3-cad-cmd")];
         return (ia == null ? 999 : ia) - (ib == null ? 999 : ib);
       });
-      btns.forEach(function (btn) { items.appendChild(btn); });
+      units.forEach(function (btn) {
+        const wrap = btn.closest && btn.closest(".v3-cad-split");
+        items.appendChild(wrap || btn);
+      });
       body.appendChild(g);
     });
     return merged;
@@ -1051,15 +1102,28 @@
     return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
   }
 
+  function cadUnitOf(el) {
+    if (!el) return el;
+    const split = el.closest && el.closest(".v3-cad-split");
+    return split || el;
+  }
+
   function visibleCadTargets(dragEl) {
     const body = $("v3-cad-body");
     if (!body) return [];
-    return Array.prototype.filter.call(body.querySelectorAll("[data-v3-cad-cmd]"), function (el) {
-      if (el === dragEl) return false;
-      if (el.closest && el.closest(".v3-cad-overflow-wrap")) return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 1 && r.height > 1;
+    const out = [];
+    const seen = [];
+    Array.prototype.forEach.call(body.querySelectorAll("[data-v3-cad-cmd]"), function (el) {
+      if (el.closest && el.closest(".v3-cad-overflow-wrap")) return;
+      const unit = cadUnitOf(el);
+      if (unit === dragEl || el === dragEl) return;
+      if (seen.indexOf(unit) >= 0) return;
+      const r = unit.getBoundingClientRect();
+      if (!(r.width > 1 && r.height > 1)) return;
+      seen.push(unit);
+      out.push(unit);
     });
+    return out;
   }
 
   function cadToolbarCols() {
@@ -1214,10 +1278,12 @@
       if (ev.target && ev.target.closest && ev.target.closest(".v3-tb-grip")) return;
       if (ev.target && ev.target.closest && ev.target.closest(".v3-cad-group-head")) return;
       if (ev.target && ev.target.closest && ev.target.closest(".v3-cad-overflow-wrap")) return;
-      const unit = ev.target && ev.target.closest && ev.target.closest("[data-v3-cad-cmd]");
-      if (!unit || !body.contains(unit)) return;
-      const id = unit.getAttribute("data-v3-cad-cmd");
+      if (ev.target && ev.target.closest && ev.target.closest("[data-v3-leg-menu]")) return;
+      const unitBtn = ev.target && ev.target.closest && ev.target.closest("[data-v3-cad-cmd]");
+      if (!unitBtn || !body.contains(unitBtn)) return;
+      const id = unitBtn.getAttribute("data-v3-cad-cmd");
       if (!id) return;
+      const unit = (unitBtn.closest && unitBtn.closest(".v3-cad-split")) || unitBtn;
       cadDrag = {
         id: id,
         el: unit,
@@ -1284,13 +1350,18 @@
   if (!document.__v3LegCmdCapture) {
     document.__v3LegCmdCapture = true;
     document.addEventListener("click", function (ev) {
+      if (ev.target && ev.target.closest && (
+        ev.target.closest("#v3-leg-bulk-menu")
+        || ev.target.closest("#v3-leg-bulk-edit")
+        || ev.target.closest("#v3-leg-select-hud")
+      )) return;
       const el = ev.target && ev.target.closest && ev.target.closest("[data-v3-cad-cmd=\"leg\"]");
       if (!el) return;
       ev.preventDefault();
       ev.stopPropagation();
       hideCadTip();
       closeOverflow();
-      enterLegToolMode();
+      openLegMenu(el);
     }, true);
   }
   window.__V3_TOOL_MODE__ = normalizeToolMode(window.__V3_TOOL_MODE__ || "beam");

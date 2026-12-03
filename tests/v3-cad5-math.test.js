@@ -50,6 +50,8 @@ sandbox.addEventListener = function () {};
 
 load("js/ui/v3-user-axes.js", sandbox);
 load("js/utils/common.js", sandbox);
+load("js/app/dimension-utils.js", sandbox);
+load("js/app/measure-product.js", sandbox);
 ok("parseLengthMm 整数", sandbox.parseLengthMm("200") === 200);
 ok("parseLengthMm 小数", Math.abs(sandbox.parseLengthMm("50.7") - 50.7) < 1e-12);
 ok("parseLengthMm 123.7", Math.abs(sandbox.parseLengthMm("123.7") - 123.7) < 1e-12);
@@ -79,13 +81,15 @@ ok("SUS selectable", sandbox.isMaterialSelectable("SUS") === true);
 ok("BS not selectable", sandbox.isMaterialSelectable("BS") === false);
 ok("coerce BS -> IRON", sandbox.coerceSelectableMaterial("BS") === "IRON");
 
+sandbox.BEAM_LENGTH_OPTIONS = [25, 50, 100, 150, 200, 300, 400, 500, 600, 800];
+sandbox.POLE_LENGTH_OPTIONS = [50, 100, 200, 300, 400, 500, 600, 800];
 sandbox.joints = [
   { id: "j1", rackId: "rA", x: 0, y: 0, z: 0 },
-  { id: "j2", rackId: "rA", x: 250, y: 0, z: 0 },
-  { id: "j3", rackId: "rB", x: 400, y: 0, z: 0 },
+  { id: "j2", rackId: "rA", x: 400, y: 0, z: 0 },
+  { id: "j3", rackId: "rB", x: 800, y: 0, z: 0 },
 ];
 sandbox.beams = [
-  { id: "b1", a: 0, b: 1 },
+  { id: "b1", a: 0, b: 1, lengthMm: 400 },
 ];
 sandbox.poles = [];
 sandbox.jointRadius = 10;
@@ -100,16 +104,16 @@ const m = sandbox.v3Measure;
 const liveJointA = m.resolveRef({ kind: "joint", id: "j1", index: 0 });
 const liveJointB = m.resolveRef({ kind: "joint", id: "j2", index: 1 });
 ok("resolve joint A", !!(liveJointA && liveJointA.point && liveJointA.point.x === 0));
-ok("resolve joint B", !!(liveJointB && liveJointB.point && liveJointB.point.x === 250));
+ok("resolve joint B", !!(liveJointB && liveJointB.point && liveJointB.point.x === 400));
 
 const c2c = m.axisValue("芯々", liveJointA, liveJointB, "x");
-ok("芯々 X = 250", c2c.ok && Math.abs(c2c.mm - 250) < 0.01, JSON.stringify(c2c));
+ok("芯々 X = 436.6", c2c.ok && Math.abs(c2c.mm - 436.6) < 0.01, JSON.stringify(c2c));
 
 const inner = m.axisValue("内々", liveJointA, liveJointB, "x");
-ok("内々 X = 230 (250-20)", inner.ok && Math.abs(inner.mm - 230) < 0.01, JSON.stringify(inner));
+ok("内々 X = 418.3", inner.ok && Math.abs(inner.mm - 418.3) < 0.01, JSON.stringify(inner));
 
 const outer = m.axisValue("外々", liveJointA, liveJointB, "x");
-ok("外々 X = 270 (250+20)", outer.ok && Math.abs(outer.mm - 270) < 0.01, JSON.stringify(outer));
+ok("外々 X = 459.1 (JB+SideCap)", outer.ok && Math.abs(outer.mm - 459.1) < 0.01, JSON.stringify(outer));
 
 const overlapA = m.resolveRef({ kind: "joint", id: "j1", index: 0 });
 const overlapB = {
@@ -123,14 +127,14 @@ ok("重なり内々は拒否", overlapInner.ok === false, JSON.stringify(overlap
 const liveBeam = m.resolveRef({ kind: "beam", id: "b1", index: 0, t: 0.5 });
 ok("beam は軸平行", m.memberAlign(liveBeam.a, liveBeam.b) === "x");
 const perpOuter = m.axisValue("外々", liveJointA, liveBeam, "z");
-ok("入れ子の外々は大きい方の直径", perpOuter.ok && Math.abs(perpOuter.mm - 20) < 0.01, JSON.stringify(perpOuter));
+ok("入れ子の外々はJB+SideCapの外形", perpOuter.ok && Math.abs(perpOuter.mm - 22.5) < 0.01, JSON.stringify(perpOuter));
 const liveFar = {
   kind: "joint",
   rackId: "rB",
   point: { x: 0, y: 0, z: 100 },
 };
 const perpInner = m.axisValue("内々", liveJointA, liveFar, "z");
-ok("離れたZの内々は芯々-半径合計", perpInner.ok && Math.abs(perpInner.mm - 80) < 0.01, JSON.stringify(perpInner));
+ok("未接続の内々は確定不可", perpInner.ok === false, JSON.stringify(perpInner));
 
 const diag = { x: 0, y: 0, z: 0 };
 const diagB = { x: 100, y: 80, z: 40 };
@@ -158,7 +162,7 @@ const snap = {
 };
 sandbox.v3Measure.loadFromSnapshot(snap);
 const listed = sandbox.v3Measure.list();
-ok("保存寸法を復元", listed.length === 1 && listed[0].saved === true && Math.abs((listed[0].mm || 0) - 250) < 0.01, JSON.stringify(listed[0]));
+ok("保存寸法を復元", listed.length === 1 && listed[0].saved === true && Math.abs((listed[0].mm || 0) - 436.6) < 0.01, JSON.stringify(listed[0]));
 
 sandbox.v3Measure.loadFromSnapshot({
   measures: [{
@@ -185,9 +189,9 @@ ok("斜め2点でも寸法線は対角線にしない", !!(layX && layY && layZ
   && Math.abs(layY.d0.x - layY.d1.x) < 0.01 && Math.abs(layY.d0.y - layY.d1.y) < 0.01
   && Math.abs(layZ.d0.x - layZ.d1.x) < 0.01 && Math.abs(layZ.d0.z - layZ.d1.z) < 0.01));
 const box = m.dimAabb(offA, offB, ["rA"]);
-ok("X寸法線はラック外側(+Z)", !!(layX && layX.d0.z > box.maxZ), JSON.stringify({ z: layX && layX.d0.z, maxZ: box.maxZ }));
-ok("Y寸法線はラック外側(+X)", !!(layY && layY.d0.x > box.maxX), JSON.stringify({ x: layY && layY.d0.x, maxX: box.maxX }));
-ok("Z寸法線はラック外側(+X+Z)", !!(layZ && layZ.d0.x > box.maxX && layZ.d0.z > box.maxZ), JSON.stringify({ x: layZ && layZ.d0.x, z: layZ && layZ.d0.z, box: box }));
+ok("X寸法線は選択2点の外側(+Z)", !!(layX && layX.d0.z > Math.max(10, 220)), JSON.stringify({ z: layX && layX.d0.z }));
+ok("Y寸法線は選択2点の外側(+X)", !!(layY && layY.d0.x > Math.max(0, 250)), JSON.stringify({ x: layY && layY.d0.x }));
+ok("Z寸法線は選択2点の外側(+X+Z)", !!(layZ && layZ.d0.x > Math.max(0, 250) && layZ.d0.z > Math.max(10, 220)), JSON.stringify({ x: layZ && layZ.d0.x, z: layZ && layZ.d0.z }));
 ok("X補助線は軸平行折れ線", !!(layX && m.pathIsOrtho(layX.path0) && m.pathIsOrtho(layX.path1) && layX.ortho), JSON.stringify(layX && { path0: layX.path0, path1: layX.path1 }));
 ok("Y補助線は軸平行折れ線", !!(layY && m.pathIsOrtho(layY.path0) && m.pathIsOrtho(layY.path1) && layY.ortho), JSON.stringify(layY && { path0: layY.path0, path1: layY.path1 }));
 ok("Z補助線は軸平行折れ線", !!(layZ && m.pathIsOrtho(layZ.path0) && m.pathIsOrtho(layZ.path1) && layZ.ortho), JSON.stringify(layZ && { path0: layZ.path0, path1: layZ.path1 }));

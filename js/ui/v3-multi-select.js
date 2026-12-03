@@ -364,6 +364,18 @@
     ev.preventDefault();
     ev.stopPropagation();
     blurCanvasFocus();
+    if (hit && hit.kind === "structure") {
+      selected.forEach((item) => setEmissive(item.mesh, false));
+      selected = [];
+      paint();
+      if (window.v3Structures && typeof window.v3Structures.onPick === "function") {
+        window.v3Structures.onPick(hit, ev);
+      }
+      return;
+    }
+    if (window.v3Structures && typeof window.v3Structures.select === "function") {
+      window.v3Structures.select(null);
+    }
     if (ev.ctrlKey || ev.metaKey) {
       if (hit) toggle(hit);
       return;

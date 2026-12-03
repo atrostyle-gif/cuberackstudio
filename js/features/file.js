@@ -75,6 +75,7 @@ function createSnapshotLocal() {
     if (typeof j.id === "string" && j.id.length > 0) out.id = j.id;
     if (typeof j.rackId === "string" && j.rackId.length > 0) out.rackId = j.rackId;
     if (j.material !== undefined) out.material = j.material;
+    if (j.pushrodType === "S" || j.pushrodType === "L") out.pushrodType = j.pushrodType;
     return out;
   });
 
@@ -126,6 +127,10 @@ function createSnapshotLocal() {
       };
       if (typeof l.id === "string" && l.id.length > 0) out.id = l.id;
       if (typeof l.jointId === "string" && l.jointId.length > 0) out.jointId = l.jointId;
+      if (window.v3LevelingFoot && window.v3LevelingFoot.isLeveling(l)) {
+        out.footKind = "leveling";
+        out.footBCount = window.v3LevelingFoot.bCount(l);
+      }
       return out;
     }),
     // v1.0.5+ manual legs: 手動LEGの jointIndex 一覧を保存（復元用）
@@ -163,6 +168,14 @@ function createSnapshotLocal() {
       : undefined,
 
     drawingDocument: window.v3DrawingDocumentCache || undefined,
+
+    structures: (window.v3Structures && typeof window.v3Structures.snapshotFields === "function"
+      ? window.v3Structures.snapshotFields()
+      : []) || [],
+
+    productDrawPins: (window.v3MeasureProduct && typeof window.v3MeasureProduct.snapshotPins === "function"
+      ? window.v3MeasureProduct.snapshotPins()
+      : {}) || {},
 
     heightModel: window.__cubeRackHeightModel
       || (typeof window.inferHeightModelFromGeometry === "function"
@@ -384,6 +397,7 @@ joints.length = 0;
   };
   if (typeof j.id === "string" && j.id.length > 0) next.id = j.id;
   if (typeof j.rackId === "string" && j.rackId.length > 0) next.rackId = j.rackId;
+  if (j.pushrodType === "S" || j.pushrodType === "L") next.pushrodType = j.pushrodType;
   joints.push(next);
 });
 
@@ -464,6 +478,9 @@ if (data.legs) {
     if (typeof l.id === "string" && l.id.length > 0) next.id = l.id;
     if (typeof l.jointId === "string" && l.jointId.length > 0) next.jointId = l.jointId;
     if (Number.isFinite(l.height)) next.height = l.height;
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.applyFields === "function") {
+      window.v3LevelingFoot.applyFields(next, l);
+    }
     legs.push(next);
   });
 }
@@ -537,6 +554,22 @@ window.manualLegJointSet = new Set(Array.isArray(data.manualLegs) ? data.manualL
 
   if (data.drawingDocument && typeof data.drawingDocument === "object") {
     window.v3DrawingDocumentCache = data.drawingDocument;
+  }
+
+  if (window.v3Structures && typeof window.v3Structures.loadFromSnapshot === "function") {
+    try {
+      window.v3Structures.loadFromSnapshot(data);
+    } catch (e) {
+      console.warn("[applySnapshotFromString] structures restore failed", e);
+    }
+  }
+
+  if (window.v3MeasureProduct && typeof window.v3MeasureProduct.loadPins === "function") {
+    try {
+      window.v3MeasureProduct.loadPins(data);
+    } catch (e) {
+      console.warn("[applySnapshotFromString] product-draw pins restore failed", e);
+    }
   }
 
   if (typeof rebuildSceneFromData === "function") rebuildSceneFromData();
@@ -668,7 +701,7 @@ function rebuildSceneFromData() {
   // 脚を再生成（自動LEG＝床＋手動LEG の両方に mesh を生成）
   legs.forEach((l) => {
     if (typeof window.createLegMeshForJointIndex === "function") {
-      l.mesh = window.createLegMeshForJointIndex(l.jointIndex);
+      l.mesh = window.createLegMeshForJointIndex(l.jointIndex, l);
     }
 
     // ★legs.material が無い場合は joints の材種を引き継ぐ（無ければIRON）
@@ -728,6 +761,8 @@ function rebuildSceneFromData() {
   try { window.v3LayerPanel?.applyVisibility?.(); } catch (e) {}
   try { window.v3Measure?.refresh?.(); } catch (e) {}
   try { window.v3StructuralAnalysis?.schedule?.("scene rebuild"); } catch (e) {}
+  try { window.v3Structures?.rebuildMeshes?.(); } catch (e) {}
+  try { window.v3Pushrod?.syncMeshes?.(); } catch (e) {}
 }
 
 // ボタンイベント設定

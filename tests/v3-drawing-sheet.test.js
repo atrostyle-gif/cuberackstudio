@@ -88,6 +88,7 @@ ok("3D操作はISOページ領域", html.indexOf("draw-iso-hit") >= 0 && html.in
 ok("視点ボタンがある", isoNavSrc.indexOf("アイソメ") >= 0 && isoNavSrc.indexOf("フィット") >= 0 && html.indexOf("iso-view-nav") >= 0);
 ok("保存データへ視点を書かない", mainSrc.indexOf("__crDrawCam") < 0 && captureSrc.indexOf("localStorage.setItem") < 0);
 ok("図面内WebGLプレビュー", html.indexOf("drawing-preview.js") >= 0 && previewSrc.indexOf("requestAnimationFrame") >= 0);
+ok("図面プレビューが球冠キャップを扱う", previewSrc.indexOf("capShell") >= 0 && captureSrc.indexOf("exportCapSnapshot") >= 0);
 ok("操作中JPEGを連続生成しない", isoNavSrc.indexOf("if (!canLocal()) schedulePreview") >= 0);
 ok("スナップショット転送", captureSrc.indexOf("buildPreviewSnapshot") >= 0 && poolSrc.indexOf("exportSnapshot") >= 0);
 ok("CAD部材の二重管理をしない", previewSrc.indexOf("部材正本は持たない") >= 0);

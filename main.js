@@ -45,7 +45,7 @@
 // =========================================================
 
 window.openDrawingTop = function () {
-  window.open("./drawing.html?v=20261023-dw21", "cuberack_drawing", "width=1100,height=800");
+  window.open("./drawing.html?v=20261203-v320", "cuberack_drawing", "width=1100,height=800");
 };
 
 function applyMaterialToAllMeshes() {
@@ -75,33 +75,10 @@ function applyMaterialToAllMeshes() {
 // buildDrawingPayload は下記の詳細版を使用（グローバルに公開済み）
 
 window.openDrawingWindowAndSend = function openDrawingWindowAndSend() {
-  const child = window.open("./drawing.html?v=20261023-dw21", "cuberack_drawing");
-  if (!child) {
-    console.warn("[drawing] popup blocked?");
-    return;
+  if (typeof window.__CR_openDrawingNow === "function") {
+    return window.__CR_openDrawingNow();
   }
-
-  const payload = window.buildDrawingPayload();
-
-  function send() {
-    child.postMessage({ type: "CUBERACK_DRAWING_DATA", payload }, "*");
-    console.log("[drawing] sent payload", payload);
-  }
-
-  // 子から READY が来たら送る（確実）
-  function onMsg(ev) {
-    if (!ev.data || typeof ev.data !== "object") return;
-    if (ev.data.type === "CUBERACK_DRAWING_READY") {
-      window.removeEventListener("message", onMsg);
-      send();
-    }
-  }
-  window.addEventListener("message", onMsg);
-
-  // それでも取りこぼす場合の保険（READY前に送っても良いが、ここは保険だけ）
-  setTimeout(() => {
-    try { send(); } catch {}
-  }, 400);
+  console.warn("[drawing] 図面ボタンの受け渡しが初期化されていません");
 };
 
 // =========================================================
@@ -1437,6 +1414,14 @@ window.rotateActiveCluster90 = function (deg = 90, pivotJointIndex, pivotPoleInd
   const axisKeepA = { x: ja.x, y: ja.y, z: ja.z };
   const axisKeepB = { x: jb.x, y: jb.y, z: jb.z };
   const indexSet = new Set(indices);
+  let pivotWorldBefore = null;
+  try {
+    if (window.v3ProductDraw && typeof window.v3ProductDraw.isEnabled === "function" && window.v3ProductDraw.isEnabled()
+        && window.v3MeasureProduct && typeof window.v3MeasureProduct.getJointWorld === "function") {
+      window.v3MeasureProduct.invalidateGraph();
+      pivotWorldBefore = window.v3MeasureProduct.getJointWorld(baseJ);
+    }
+  } catch (e) {}
 
   function applyRotate() {
     indices.forEach((jIdx) => {
@@ -1452,6 +1437,30 @@ window.rotateActiveCluster90 = function (deg = 90, pivotJointIndex, pivotPoleInd
     jb.x = axisKeepB.x; jb.y = axisKeepB.y; jb.z = axisKeepB.z;
     if (jointMeshes?.[pole.a]) jointMeshes[pole.a].position.set(ja.x, ja.y, ja.z);
     if (jointMeshes?.[pole.b]) jointMeshes[pole.b].position.set(jb.x, jb.y, jb.z);
+
+    try {
+      if (pivotWorldBefore && window.v3MeasureProduct && typeof window.v3MeasureProduct.getJointWorld === "function") {
+        window.v3MeasureProduct.invalidateGraph();
+        const after = window.v3MeasureProduct.getJointWorld(baseJ);
+        if (after) {
+          const dx = pivotWorldBefore.x - after.x;
+          const dy = pivotWorldBefore.y - after.y;
+          const dz = pivotWorldBefore.z - after.z;
+          if (Math.hypot(dx, dy, dz) > 1e-6) {
+            indices.forEach((jIdx) => {
+              const j = joints?.[jIdx];
+              if (!j) return;
+              j.x += dx; j.y += dy; j.z += dz;
+              const mesh = jointMeshes?.[jIdx];
+              if (mesh) mesh.position.set(j.x, j.y, j.z);
+            });
+            window.v3MeasureProduct.invalidateGraph();
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[rotate] product-world pivot compensate failed", e);
+    }
 
     try {
       beams?.forEach((b) => {
@@ -1726,7 +1735,7 @@ window.deleteActiveCluster = function (overrideJointIndex, opts) {
         const l = legs[i];
         if (!l) continue;
         if (typeof createLegMeshForJointIndex === "function") {
-          l.mesh = createLegMeshForJointIndex(l.jointIndex);
+          l.mesh = createLegMeshForJointIndex(l.jointIndex, l);
         }
       }
     } catch (e2) {
@@ -2609,6 +2618,28 @@ function getColorForLength(lengthMm) {
 if (!window.viewEl) {
   console.error("[main] window.viewEl is not defined. Make sure js/core/scene.js is loaded.");
 } else {
+  window.viewEl.addEventListener("dblclick", (e) => {
+    if (window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn) return;
+    if (window.__V3_FOOT_CLICK_TIMER__) {
+      clearTimeout(window.__V3_FOOT_CLICK_TIMER__);
+      window.__V3_FOOT_CLICK_TIMER__ = null;
+    }
+    if (window.v3Pushrod && typeof window.v3Pushrod.tryOpenAtClient === "function") {
+      if (window.v3Pushrod.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.tryOpenAtClient === "function") {
+      if (window.v3LevelingFoot.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+      }
+    }
+  });
   window.viewEl.addEventListener("click", (e) => {
   if (window.__V3_SKIP_LEG_CLICK__) {
     window.__V3_SKIP_LEG_CLICK__ = false;
@@ -2627,22 +2658,43 @@ if (!window.viewEl) {
   const exclusiveNav = !!(window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn);
   const wantLegShift = !exclusiveNav && !!(e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey);
   if (wantLegTool || wantLegShift) {
+    if (e.detail === 2 && window.v3LevelingFoot && typeof window.v3LevelingFoot.tryOpenAtClient === "function") {
+      if (window.__V3_FOOT_CLICK_TIMER__) {
+        clearTimeout(window.__V3_FOOT_CLICK_TIMER__);
+        window.__V3_FOOT_CLICK_TIMER__ = null;
+      }
+      if (window.v3LevelingFoot.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
     const idx = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
     if (idx !== -1) {
-      if (wantLegShift && window.__CR_JOINTSET_MATERIAL_APPLY_MODE__) {
-        const sel = document.getElementById("mat-jointSet");
-        const raw = sel?.value || "IRON";
-        const mat = typeof window.coerceSelectableMaterial === "function"
-          ? window.coerceSelectableMaterial(raw)
-          : normalizeMaterial(raw);
-        setPartTypeMaterial("leg", mat);
-        try { calcAndRenderEstimate?.(); } catch {}
-        try { requestEstimateRender?.("jointSet material applied to leg"); } catch {}
-        try { window.reapplyConnectorVisuals?.("jointSet material applied to leg"); } catch {}
+      const applyLegToggle = function () {
+        if (wantLegShift && window.__CR_JOINTSET_MATERIAL_APPLY_MODE__) {
+          const sel = document.getElementById("mat-jointSet");
+          const raw = sel?.value || "IRON";
+          const mat = typeof window.coerceSelectableMaterial === "function"
+            ? window.coerceSelectableMaterial(raw)
+            : normalizeMaterial(raw);
+          setPartTypeMaterial("leg", mat);
+          try { calcAndRenderEstimate?.(); } catch {}
+          try { requestEstimateRender?.("jointSet material applied to leg"); } catch {}
+          try { window.reapplyConnectorVisuals?.("jointSet material applied to leg"); } catch {}
+        }
+        toggleLegForJoint(idx);
+        hidePreview?.();
+        hideLegPreview?.();
+      };
+      const hasExisting = typeof hasLegAtJoint === "function" && hasLegAtJoint(idx);
+      if (hasExisting && e.detail === 1 && window.v3LevelingFoot) {
+        if (window.__V3_FOOT_CLICK_TIMER__) clearTimeout(window.__V3_FOOT_CLICK_TIMER__);
+        window.__V3_FOOT_CLICK_TIMER__ = setTimeout(applyLegToggle, 280);
+      } else if (e.detail !== 2) {
+        applyLegToggle();
       }
-      toggleLegForJoint(idx);
-      hidePreview?.();
-      hideLegPreview?.();
     }
     e.preventDefault();
     return;
@@ -2653,13 +2705,49 @@ if (!window.viewEl) {
   if (window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn) {
     return;
   }
+  if (e.detail === 2) {
+    if (window.v3Pushrod && typeof window.v3Pushrod.tryOpenAtClient === "function") {
+      if (window.v3Pushrod.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.tryOpenAtClient === "function") {
+      if (window.v3LevelingFoot.tryOpenAtClient(e.clientX, e.clientY)) {
+        hidePreview?.();
+        hideLegPreview?.();
+        e.preventDefault();
+        return;
+      }
+    }
+    const stDbl = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY);
+    if (stDbl && stDbl.kind === "structure" && window.v3Structures && typeof window.v3Structures.onPick === "function") {
+      window.v3Structures.onPick(stDbl, e);
+      hidePreview?.();
+      hideLegPreview?.();
+      e.preventDefault();
+      return;
+    }
+  }
+
   if (window.__V3_TOOL_MODE__ === "select" || window.__V3_TOOL_MODE__ === "joint") {
     if (!e.altKey && !e.shiftKey && !window.isConnectModeOn && !window.isLengthEditModeOn) {
+      const stHit = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY);
+      if (stHit && stHit.kind === "structure" && window.v3Structures && typeof window.v3Structures.onPick === "function") {
+        window.v3Structures.onPick(stHit, e);
+        hidePreview?.();
+        hideLegPreview?.();
+        return;
+      }
       const nearIdx = pickJointIndexByClientPos(e.clientX, e.clientY, 28);
       if (nearIdx !== -1) {
         setSelectedJoint(nearIdx);
         hidePreview?.();
         hideLegPreview?.();
+      } else if (window.v3Structures && typeof window.v3Structures.select === "function") {
+        window.v3Structures.select(null);
       }
     }
     return;
@@ -2678,6 +2766,11 @@ if (!window.viewEl) {
     hideLegPreview();
 
     const altHit = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true });
+    if (altHit && altHit.kind === "structure") {
+      window.v3Structures?.remove?.(altHit.id);
+      hidePreview();
+      return;
+    }
     if (altHit && (altHit.kind === "shelf" || altHit.kind === "panel")) {
       const kind = altHit.kind === "shelf" ? "shelf" : "panel";
       if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
@@ -3310,13 +3403,37 @@ scene.add(dirLight);
 
 const GRID_SIZE = 30000;
 
+function productFloorYMm() {
+  if (typeof window.getProductFloorYMm === "function") {
+    const n = Number(window.getProductFloorYMm());
+    if (Number.isFinite(n)) return n;
+  }
+  if (typeof window.getFloorYFromBottomJointMm === "function") {
+    const n = Number(window.getFloorYFromBottomJointMm(0));
+    if (Number.isFinite(n)) return n;
+  }
+  if (typeof window.getFloorToBottomJbCenterMm === "function") {
+    const n = Number(window.getFloorToBottomJbCenterMm());
+    if (Number.isFinite(n)) return -n;
+  }
+  return -22;
+}
+
+function applyProductFloorToGrids() {
+  const fy = productFloorYMm();
+  if (typeof grid200 !== "undefined" && grid200) grid200.position.y = fy;
+  if (typeof grid100 !== "undefined" && grid100) grid100.position.y = fy + 0.001;
+  if (typeof grid50 !== "undefined" && grid50) grid50.position.y = fy + 0.002;
+  if (typeof grid25 !== "undefined" && grid25) grid25.position.y = fy + 0.003;
+}
+window.applyProductFloorToGrids = applyProductFloorToGrids;
+
 const grid200 = new THREE.GridHelper(
   GRID_SIZE,
   GRID_SIZE / 200,
   0x444444,
   0x444444
 );
-grid200.position.y = 0;
 setGridMaterial(grid200, 0.18);  // ★ 透明度を設定
 scene.add(grid200);
 
@@ -3326,7 +3443,6 @@ const grid100 = new THREE.GridHelper(
   0x777777,
   0x777777
 );
-grid100.position.y = 0.001;
 setGridMaterial(grid100, 0.16);  // ★ 少しだけ薄く
 scene.add(grid100);
 
@@ -3336,14 +3452,8 @@ const grid50 = new THREE.GridHelper(
   0xaaaaaa,
   0xaaaaaa
 );
-grid50.position.y = 0.002;
 setGridMaterial(grid50, 0.12);   // ★ さらに薄く
 scene.add(grid50);
-
-// ★ グリッド生成が終わったので、ここで一度だけ状態反映
-if (typeof window.updateGridVisibility === "function") {
-  window.updateGridVisibility();
-}
 
 const grid25 = new THREE.GridHelper(
   GRID_SIZE,
@@ -3351,9 +3461,14 @@ const grid25 = new THREE.GridHelper(
   0xcccccc,
   0xcccccc
 );
-grid25.position.y = 0.003;
 setGridMaterial(grid25, 0.08);   // ★ 一番薄く
 scene.add(grid25);
+applyProductFloorToGrids();
+
+// ★ グリッド生成が終わったので、ここで一度だけ状態反映
+if (typeof window.updateGridVisibility === "function") {
+  window.updateGridVisibility();
+}
 window.grid25 = grid25;
 window.grid50 = grid50;
 window.grid100 = grid100;
@@ -3445,6 +3560,18 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 
   if (e.button !== 0 || e.altKey) return; // 左のみ + Alt除外
 
+  // LEG選択モード：脚の選択トグル（ON/OFFはしない。Shiftは従来どおり下で処理）
+  if (window.__V3_TOOL_MODE__ === "legSelect"
+      && !(e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey)
+      && window.v3LegBulk
+      && typeof window.v3LegBulk.handlePickAtClient === "function") {
+    window.v3LegBulk.handlePickAtClient(e.clientX, e.clientY);
+    window.__V3_SKIP_LEG_CLICK__ = true;
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+
   // Legモード / Shift+クリック：脚 ON/OFF（同一処理。click 側の二重実行を抑止）
   const wantLegToolDown = window.__V3_TOOL_MODE__ === "leg";
   const exclusiveNavDown = !!(window.isRotateModeOn || window.isDeleteModeOn || window.isMoveModeOn || window.isDuplicateModeOn || window.isMeasureModeOn);
@@ -3494,6 +3621,10 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
     if (window.v3RackDelete) return;
     const hitDel = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true });
+    if (hitDel && hitDel.kind === "structure") {
+      window.v3Structures?.remove?.(hitDel.id);
+      return;
+    }
     if (hitDel && (hitDel.kind === "shelf" || hitDel.kind === "panel")) {
       const kind = hitDel.kind === "shelf" ? "shelf" : "panel";
       if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
@@ -3656,6 +3787,13 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     return;
   }
   if (window.v3MovePanel && typeof window.v3MovePanel.blocksGizmo === "function" && window.v3MovePanel.blocksGizmo()) {
+    return;
+  }
+
+  const stMove = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY);
+  if (stMove && stMove.kind === "structure" && window.v3Structures) {
+    window.v3Structures.onPick?.(stMove, e);
+    e.preventDefault();
     return;
   }
 
@@ -4074,7 +4212,7 @@ function projectWorldToClient(pos) {
   };
 }
 
-function rememberPlaceCandidate(basePos, targetPos, existingIndex) {
+function rememberPlaceCandidate(basePos, targetPos, existingIndex, vis) {
   const pick = window.v3PlacePick;
   if (!pick || typeof pick.makePlaceCandidate !== "function") return null;
   const kind = window.currentPartType === "pole" ? "pole" : "beam";
@@ -4104,6 +4242,10 @@ function rememberPlaceCandidate(basePos, targetPos, existingIndex) {
     dir: dir,
     toJoint: existingIndex,
   });
+  if (cand && vis && vis.from && vis.to) {
+    cand.displayFrom = { x: vis.from.x, y: vis.from.y, z: vis.from.z };
+    cand.displayTo = { x: vis.to.x, y: vis.to.y, z: vis.to.z };
+  }
   pick.setCandidate(cand);
   return cand;
 }
@@ -4298,16 +4440,37 @@ function showPreview(basePos, targetPos) {
     );
     rackGroup.add(window.previewConnector); // ★
   }
-  updateConnectorMesh(window.previewConnector, basePos, targetPos);
-
   if (!window.previewJoint) {
     window.previewJoint = new THREE.Mesh(jointGeometry, jointMaterialPreview.clone());
     rackGroup.add(window.previewJoint); // ★
   }
-  window.previewJoint.position.set(targetPos.x, targetPos.y, targetPos.z);
 
   window.previewTargetPos = { ...targetPos };
-  rememberPlaceCandidate(basePos, targetPos, existingIndex);
+
+  let vis = null;
+  if (window.v3ProductDraw && typeof window.v3ProductDraw.previewVisual === "function") {
+    let sku = (typeof getEffectiveCurrentLength === "function")
+      ? getEffectiveCurrentLength()
+      : window.currentLengthMm;
+    vis = window.v3ProductDraw.previewVisual({
+      fromIndex: selectedJointIndex,
+      cadFrom: basePos,
+      cadTo: targetPos,
+      toIndex: existingIndex,
+      kind: window.currentPartType === "pole" ? "pole" : "beam",
+      sku: sku,
+    });
+  }
+  const drawA = vis && vis.pipeA ? vis.pipeA : basePos;
+  const drawB = vis && vis.pipeB ? vis.pipeB : targetPos;
+  updateConnectorMesh(window.previewConnector, drawA, drawB);
+  const jpos = vis && vis.to ? vis.to : targetPos;
+  window.previewJoint.position.set(jpos.x, jpos.y, jpos.z);
+  const jsx = vis && vis.jbSx ? vis.jbSx : 1;
+  const jsy = vis && vis.jbSy ? vis.jbSy : 1;
+  window.previewJoint.scale.set(jsx, jsy, jsx);
+
+  rememberPlaceCandidate(basePos, targetPos, existingIndex, vis);
   highlightPlaceDest(existingIndex);
 }
 
@@ -4352,14 +4515,18 @@ function updatePreviewWithMouse(clientX, clientY) {
     return;
   }
 
+  const dispBase = (window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function")
+    ? (window.v3ProductDraw.displayJoint(selectedJointIndex) || base)
+    : base;
+
   const rect = renderer.domElement.getBoundingClientRect();
   mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
   raycaster.setFromCamera(mouse, camera);
 
-  // ビーム用の水平面（y = base.y）
-  const planeForBeam = new THREE.Plane(new THREE.Vector3(0, 1, 0), -base.y);
+  // ビーム用の水平面（表示JBの製品ワールド高さ。確定は CAD base のまま）
+  const planeForBeam = new THREE.Plane(new THREE.Vector3(0, 1, 0), -dispBase.y);
 
   // ===== ビームプレビュー =====
   if (window.currentPartType === "beam") {
@@ -4369,8 +4536,8 @@ function updatePreviewWithMouse(clientX, clientY) {
       return;
     }
 
-    const dx = hit.x - base.x;
-    const dz = hit.z - base.z;
+    const dx = hit.x - dispBase.x;
+    const dz = hit.z - dispBase.z;
 
     // ごく近いところは無視
     const distSq = dx * dx + dz * dz;
@@ -4424,7 +4591,7 @@ const targetPos = {
 
   // ===== ポールプレビュー =====
   if (window.currentPartType === "pole") {
-    const baseVec = new THREE.Vector3(base.x, base.y, base.z);
+    const baseVec = new THREE.Vector3(dispBase.x, dispBase.y, dispBase.z);
     const baseNDC = baseVec.clone().project(camera);
     const baseScreenY =
       rect.top + (1 - (baseNDC.y + 1) * 0.5) * rect.height;
@@ -5503,6 +5670,7 @@ if (!window.__CR_DELHL__) {
   window.__CR_DELHL__ = {
     activeJoint: -1,
     activeBoard: "",
+    activeStructure: "",
     joints: new Map(),      // idx -> { colorHex, scale:{x,y,z} }
     conn: new Set(),        // mesh set
   };
@@ -5535,7 +5703,7 @@ function __crDelRestoreHighlight() {
       }
       if (bak && mesh.material?.emissive && bak.emissiveHex != null) {
         mesh.material.emissive.setHex(bak.emissiveHex);
-        mesh.material.emissiveIntensity = 0;
+        mesh.material.emissiveIntensity = (bak.emissiveIntensity != null ? bak.emissiveIntensity : 0);
       }
       if (mesh.userData) delete mesh.userData._crDelBak;
     } catch {}
@@ -5544,40 +5712,62 @@ function __crDelRestoreHighlight() {
 
   st.activeJoint = -1;
   st.activeBoard = "";
+  st.activeStructure = "";
   try { window.v3MultiSelect?.reapplyBoards?.(); } catch (e) {}
 }
+window.__crDelRestoreHighlight = __crDelRestoreHighlight;
 
 function __crDelMarkMesh(mesh) {
   const st = window.__CR_DELHL__;
   if (!mesh) return;
-  try {
-    if (mesh.children && mesh.children.length) {
-      mesh.children.slice().forEach((child) => {
-        if (!child || child.name !== "__v3SelOutline") return;
-        mesh.remove(child);
-        try {
-          if (child.geometry && child.geometry !== mesh.geometry) child.geometry.dispose();
-        } catch (e) {}
-        try {
-          const mats = Array.isArray(child.material) ? child.material : [child.material];
-          mats.forEach((mat) => { try { mat && mat.dispose && mat.dispose(); } catch (e2) {} });
-        } catch (e) {}
-      });
-    }
-    if (!mesh.userData) mesh.userData = {};
-    if (!mesh.userData._crDelBak) {
-      mesh.userData._crDelBak = {
-        colorHex: (mesh.material?.color ? mesh.material.color.getHex() : null),
-        emissiveHex: (mesh.material?.emissive ? mesh.material.emissive.getHex() : null),
-      };
-    }
-    if (mesh.material?.color) mesh.material.color.setHex(0xef4444);
-    if (mesh.material?.emissive) {
-      mesh.material.emissive.setHex(0xef4444);
-      mesh.material.emissiveIntensity = 1.2;
-    }
-    st.conn.add(mesh);
-  } catch (e) {}
+  function markOne(target) {
+    if (!target || !target.isMesh) return;
+    if (target.userData && target.userData.v3PushrodRange) return;
+    try {
+      if (target.children && target.children.length) {
+        target.children.slice().forEach((child) => {
+          if (!child || child.name !== "__v3SelOutline") return;
+          target.remove(child);
+          try {
+            if (child.geometry && child.geometry !== target.geometry) child.geometry.dispose();
+          } catch (e) {}
+          try {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach((mat) => { try { mat && mat.dispose && mat.dispose(); } catch (e2) {} });
+          } catch (e) {}
+        });
+      }
+      if (!target.userData) target.userData = {};
+      if (!target.userData._crDelBak) {
+        target.userData._crDelBak = {
+          colorHex: (target.material?.color ? target.material.color.getHex() : null),
+          emissiveHex: (target.material?.emissive ? target.material.emissive.getHex() : null),
+          emissiveIntensity: (target.material?.emissiveIntensity != null ? target.material.emissiveIntensity : 0),
+        };
+      }
+      if (target.material?.color) target.material.color.setHex(0xef4444);
+      if (target.material?.emissive) {
+        target.material.emissive.setHex(0xef4444);
+        target.material.emissiveIntensity = 1.2;
+      }
+      st.conn.add(target);
+    } catch (e) {}
+  }
+  if (typeof mesh.traverse === "function") mesh.traverse(markOne);
+  else markOne(mesh);
+}
+
+function __crDelApplyHighlightForStructure(hit) {
+  const st = window.__CR_DELHL__;
+  if (!hit || hit.kind !== "structure" || !hit.mesh) {
+    __crDelRestoreHighlight();
+    return;
+  }
+  const key = String(hit.id || "");
+  if (st.activeStructure === key && st.conn.has(hit.mesh)) return;
+  __crDelRestoreHighlight();
+  st.activeStructure = key;
+  __crDelMarkMesh(hit.mesh);
 }
 
 function __crDelApplyHighlightForBoard(hit) {
@@ -5668,6 +5858,10 @@ function __crDelApplyHighlightForJoint(j0) {
     if (!p?.mesh) return;
     if (jointSet.has(p.a) || jointSet.has(p.b)) markConnector(p.mesh);
   });
+  if (window.v3Pushrod && typeof window.v3Pushrod.groupsForJoints === "function") {
+    const rods = window.v3Pushrod.groupsForJoints(jointSet) || [];
+    rods.forEach(function (g) { __crDelMarkMesh(g); });
+  }
 }
 
 function setDeleteMode(on) {
@@ -5722,13 +5916,22 @@ if (!window.__CR_DELETE_PICK_BOUND__) {
       e.preventDefault();
       e.stopPropagation();
 
-      const hitDel = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true });
+      const hitDel = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true, includeLeg: true });
+      if (hitDel && hitDel.kind === "structure") {
+        __crDelApplyHighlightForStructure(hitDel);
+        return;
+      }
       if (hitDel && (hitDel.kind === "shelf" || hitDel.kind === "panel")) {
         __crDelApplyHighlightForBoard(hitDel);
         return;
       }
 
-      const j = pickJointIndexByClientPos?.(e.clientX, e.clientY, 24);
+      const jFromPick = window.v3RackDelete && typeof window.v3RackDelete.jointIndexFromPick === "function"
+        ? window.v3RackDelete.jointIndexFromPick(hitDel)
+        : (hitDel && hitDel.kind === "joint" ? hitDel.index : -1);
+      const j = (typeof jFromPick === "number" && jFromPick >= 0)
+        ? jFromPick
+        : pickJointIndexByClientPos?.(e.clientX, e.clientY, 24);
       if (typeof j === "number" && j >= 0) __crDelApplyHighlightForJoint(j);
       else __crDelRestoreHighlight();
     },
@@ -5747,6 +5950,11 @@ if (!window.__CR_DELETE_PICK_BOUND__) {
 
       if (window.v3RackDelete) return;
       const hitDel = window.v3CadOps && window.v3CadOps.pickAt(e.clientX, e.clientY, { preferBoard: true });
+      if (hitDel && hitDel.kind === "structure") {
+        window.v3Structures?.remove?.(hitDel.id);
+        __crDelRestoreHighlight();
+        return;
+      }
       if (hitDel && (hitDel.kind === "shelf" || hitDel.kind === "panel")) {
         const kind = hitDel.kind === "shelf" ? "shelf" : "panel";
         if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
@@ -5880,6 +6088,12 @@ window.addEventListener("keydown", (e) => {
   }
 
   // Delete → 選択中ジョイント削除
+  if (e.key === "Delete" && window.v3Structures && window.v3Structures.hasSelection && window.v3Structures.hasSelection()) {
+    e.preventDefault();
+    window.v3Structures.removeSelected();
+    return;
+  }
+
   if (e.key === "Delete" && selectedJointIndex !== null) {
     deleteJoint(selectedJointIndex);
     return;
@@ -5952,6 +6166,7 @@ function performNewDesign() {
 
   try { window.v3Measure?.loadFromSnapshot?.({ measures: [], measureUi: {} }); } catch (e) {}
   try { window.v3WorkLayers?.loadFromSnapshot?.({}); } catch (e) {}
+  try { window.v3Structures?.clearAll?.(); } catch (e) {}
 
   const idx = createJoint({ x: 0, y: 0, z: 0 });
   setSelectedJoint(idx);
@@ -6813,6 +7028,7 @@ function clearAllDesign() {
   if (window.v3InstancePool && typeof window.v3InstancePool.clear === "function") {
     window.v3InstancePool.clear();
   }
+  try { window.v3MeasureProduct?.clearPins?.(); } catch (e) {}
 }
 window.clearAllDesign = clearAllDesign;
 
@@ -7162,14 +7378,22 @@ function initMaterialApplyButtonsUI() {
   const hint = document.getElementById("drawing-hint");
   if (!btn) return;
 
-  const DRAWING_URL = "./drawing.html?v=20261023-dw21";
+  const DRAWING_URL = "./drawing.html?v=20261203-v320";
+  const HANDOFF = window.v3DrawingHandoff || null;
+  const WINDOW_NAME = (HANDOFF && HANDOFF.WINDOW_NAME) || "CubeRackDrawing";
 
   let drawingWin = null;
   let drawingReady = false;
   let lastSentHash = "";
+  let drawingSeq = 0;
+  let pendingRequestId = "";
+  let appliedRequestId = "";
+  let sendTimer = null;
 
-  function setHint(text) {
-    if (hint) hint.textContent = text;
+  function setHint(text, isError) {
+    if (!hint) return;
+    hint.textContent = text;
+    hint.classList.toggle("is-error", !!isError);
   }
 
   // 送信用に「クローン可能なJSON」だけを抽出する（mesh / 関数 / THREEオブジェクトを除去）
@@ -7178,6 +7402,7 @@ function initMaterialApplyButtonsUI() {
       if (!j) return null;
       const out = { x: Number(j.x) || 0, y: Number(j.y) || 0, z: Number(j.z) || 0 };
       if (j.material) out.material = j.material;
+      if (j.pushrodType === "S" || j.pushrodType === "L") out.pushrodType = j.pushrodType;
       return out;
     }
 
@@ -7229,8 +7454,20 @@ function initMaterialApplyButtonsUI() {
 
       if (len > 0) out.lengthMm = len;
       if (lg.material) out.material = lg.material;
+      if (window.v3LevelingFoot && window.v3LevelingFoot.isLeveling(lg)) {
+        out.footKind = "leveling";
+        out.footBCount = window.v3LevelingFoot.bCount(lg);
+      }
       return out;
     }
+
+    try {
+      if (window.v3DrawingCapture && typeof window.v3DrawingCapture.syncDrawingSource === "function") {
+        window.v3DrawingCapture.syncDrawingSource();
+      } else if (window.v3ProductDraw && typeof window.v3ProductDraw.applyNow === "function") {
+        window.v3ProductDraw.applyNow();
+      }
+    } catch (eSync) {}
 
     const srcJoints = (typeof joints !== "undefined" ? joints : (window.joints || []));
     const srcBeams  = (typeof beams  !== "undefined" ? beams  : (window.beams  || []));
@@ -7271,40 +7508,169 @@ function initMaterialApplyButtonsUI() {
     }
   }
 
-  function openOrFocusDrawing() {
-    if (drawingWin && !drawingWin.closed) {
-      drawingWin.focus();
-      return true;
-    }
-
-    drawingReady = false;
-    drawingWin = window.open(DRAWING_URL, "CubeRackDrawing", "width=1200,height=820");
-    if (!drawingWin) {
-      setHint("ポップアップがブロックされています。許可してもう一度押してください。");
-      return false;
-    }
-    setHint("図面ウィンドウ起動中…");
-    return true;
+  function makeRequestId() {
+    drawingSeq += 1;
+    return "drw-" + Date.now() + "-" + drawingSeq;
   }
 
-  function sendToDrawing(force = false) {
-    if (!drawingWin || drawingWin.closed) return;
-    if (!drawingReady) return;
+  function drawingUrlFor(requestId) {
+    const sep = DRAWING_URL.indexOf("?") >= 0 ? "&" : "?";
+    return DRAWING_URL + sep + "req=" + encodeURIComponent(requestId);
+  }
 
-    const payload = buildDrawingPayload();
-    const h = safeHash(payload);
-    if (!force && h === lastSentHash) return;
-    lastSentHash = h;
-
-    try {
-      localStorage.setItem("__cr_drawing_payload", JSON.stringify(payload));
-    } catch (e) {}
-    try {
-      drawingWin.postMessage({ type: "CUBERACK_DRAWING_DATA", payload }, "*");
-      setHint("図面に送信しました。");
-    } catch {
-      setHint("図面への送信に失敗しました。");
+  function stampAndStore(payload, requestId, generatedAt) {
+    let stamped = payload;
+    if (HANDOFF && typeof HANDOFF.stampPayload === "function") {
+      stamped = HANDOFF.stampPayload(payload, requestId, generatedAt);
+    } else {
+      payload.requestId = requestId;
+      payload.generatedAt = generatedAt;
+      payload.meta = payload.meta && typeof payload.meta === "object" ? payload.meta : {};
+      payload.meta.requestId = requestId;
+      payload.meta.generatedAt = generatedAt;
+      stamped = payload;
     }
+    if (HANDOFF && typeof HANDOFF.writeHandoff === "function") {
+      HANDOFF.writeHandoff(window.localStorage, stamped, requestId, generatedAt);
+    } else {
+      try {
+        localStorage.setItem("__cr_drawing_handoff", JSON.stringify({
+          requestId: requestId,
+          generatedAt: generatedAt,
+          payload: stamped,
+        }));
+      } catch (e) {}
+      try { localStorage.removeItem("__cr_drawing_payload"); } catch (e2) {}
+    }
+    return stamped;
+  }
+
+  function broadcastReload(requestId, generatedAt) {
+    const url = drawingUrlFor(requestId);
+    try {
+      const ch = window.__crDrawChannel || new BroadcastChannel("cuberack-drawing");
+      ch.postMessage({
+        type: "CUBERACK_DRAWING_RELOAD",
+        requestId: requestId,
+        generatedAt: generatedAt,
+        url: url,
+      });
+    } catch (e) {}
+  }
+
+  function navigateDrawingWindow(win, url) {
+    if (!win) return false;
+    try {
+      win.location.replace(url);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function openDrawingWindow(requestId) {
+    const url = drawingUrlFor(requestId);
+    const prev = (drawingWin && !drawingWin.closed) ? drawingWin : null;
+    if (prev) {
+      drawingReady = false;
+      if (navigateDrawingWindow(prev, url)) {
+        try { prev.focus(); } catch (eF) {}
+        drawingWin = prev;
+        setHint("図面ウィンドウへ最新データを渡しています…");
+        return prev;
+      }
+    }
+    let win = null;
+    try {
+      win = window.open(url, WINDOW_NAME, "width=1200,height=820");
+    } catch (e) {
+      win = null;
+    }
+    if (!win && prev) {
+      drawingWin = prev;
+      drawingReady = false;
+      navigateDrawingWindow(prev, url);
+      try { prev.focus(); } catch (e2) {}
+      setHint("図面ウィンドウへ最新データを渡しています…");
+      return prev;
+    }
+    if (!win) {
+      setHint("ポップアップがブロックされています。ブラウザでこのサイトのポップアップを許可してから、もう一度「図面を開く」を押してください。古い図面は表示しません。", true);
+      return null;
+    }
+    drawingWin = win;
+    drawingReady = false;
+    try {
+      const href = String((win.location && win.location.href) || "");
+      if (href && href.indexOf("req=" + encodeURIComponent(requestId)) < 0) {
+        navigateDrawingWindow(win, url);
+      }
+    } catch (eNav) {}
+    try { win.focus(); } catch (e3) {}
+    setHint("図面ウィンドウへ最新データを渡しています…");
+    return win;
+  }
+
+  function postEnvelope(payload, requestId, generatedAt) {
+    if (!drawingWin || drawingWin.closed) return false;
+    try {
+      drawingWin.postMessage({
+        type: "CUBERACK_DRAWING_DATA",
+        requestId: requestId,
+        generatedAt: generatedAt,
+        payload: payload,
+      }, "*");
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function sendPrepared(payload, requestId, generatedAt, force) {
+    const h = safeHash({ requestId: requestId, generatedAt: generatedAt, joints: payload && payload.joints });
+    if (!force && h === lastSentHash && appliedRequestId === requestId) return;
+    lastSentHash = h;
+    const ok = postEnvelope(payload, requestId, generatedAt);
+    if (!ok) setHint("図面への送信に失敗しました。", true);
+  }
+
+  function beginHandoff() {
+    const requestId = makeRequestId();
+    const generatedAt = Date.now();
+    pendingRequestId = requestId;
+    appliedRequestId = "";
+    drawingReady = false;
+    const payload = stampAndStore(buildDrawingPayload(), requestId, generatedAt);
+    broadcastReload(requestId, generatedAt);
+    if (!openDrawingWindow(requestId)) return false;
+
+    if (sendTimer) clearInterval(sendTimer);
+    const t0 = Date.now();
+    sendTimer = setInterval(function () {
+      if (!drawingWin || drawingWin.closed) {
+        clearInterval(sendTimer);
+        sendTimer = null;
+        if (appliedRequestId !== requestId) {
+          setHint("図面ウィンドウが閉じられました。最新データは渡っていません。", true);
+        }
+        return;
+      }
+      if (appliedRequestId === requestId) {
+        clearInterval(sendTimer);
+        sendTimer = null;
+        setHint("図面に最新データを表示しました。");
+        return;
+      }
+      if (drawingReady || Date.now() - t0 > 250) {
+        sendPrepared(payload, requestId, generatedAt, true);
+      }
+      if (Date.now() - t0 > 8000) {
+        clearInterval(sendTimer);
+        sendTimer = null;
+        setHint("最新の図面データを渡せませんでした。ポップアップ許可を確認して、もう一度「図面を開く」を押してください。古い図面は使いません。", true);
+      }
+    }, 200);
+    return true;
   }
 
   window.addEventListener("message", (ev) => {
@@ -7313,44 +7679,40 @@ function initMaterialApplyButtonsUI() {
 
     if (msg.type === "CUBERACK_DRAWING_READY") {
       drawingReady = true;
-      setHint("図面が準備できました。データ送信中…");
-      sendToDrawing(true);
+      if (pendingRequestId && appliedRequestId !== pendingRequestId) {
+        setHint("図面が準備できました。最新データを送信中…");
+      }
+    }
+    if (msg.type === "CUBERACK_DRAWING_APPLIED") {
+      const id = msg.requestId ? String(msg.requestId) : "";
+      if (id && id === pendingRequestId) {
+        appliedRequestId = id;
+        drawingReady = true;
+        setHint("図面に最新データを表示しました。");
+        if (sendTimer) {
+          clearInterval(sendTimer);
+          sendTimer = null;
+        }
+      }
     }
   });
 
   btn.addEventListener("click", () => {
-    if (!openOrFocusDrawing()) return;
-
-    const t0 = Date.now();
-    const timer = setInterval(() => {
-      if (!drawingWin || drawingWin.closed) { clearInterval(timer); return; }
-      if (drawingReady) {
-        sendToDrawing(true);
-        clearInterval(timer);
-        return;
-      }
-      if (Date.now() - t0 > 800) {
-        drawingReady = true;
-        sendToDrawing(true);
-        clearInterval(timer);
-        return;
-      }
-      if (Date.now() - t0 > 5000) {
-        setHint("図面が準備できません（drawing.js読込/エラーの可能性）");
-        clearInterval(timer);
-      }
-    }, 200);
+    beginHandoff();
   });
 
   function refreshEnabledState() {
     const ok = (window.joints && window.joints.length > 0);
     btn.disabled = !ok;
-    setHint(ok ? "図面を開いて出力できます。" : "データ準備中…");
+    if (!ok) setHint("データ準備中…");
+    else if (appliedRequestId && appliedRequestId === pendingRequestId) setHint("図面に最新データを表示しました。");
+    else setHint("図面を開いて出力できます。");
   }
 
   refreshEnabledState();
   window.__CR_refreshDrawingButton = refreshEnabledState;
-  window.__CR_sendDrawingNow = () => sendToDrawing(true);
+  window.__CR_sendDrawingNow = function () { beginHandoff(); };
+  window.__CR_openDrawingNow = function () { return beginHandoff(); };
 })();
 
 // =========================================================

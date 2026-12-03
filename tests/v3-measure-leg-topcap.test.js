@@ -32,7 +32,7 @@ ok("cad-ops が LEG を分類する", cadOpsSrc.indexOf("function findLegIndex")
 ok("通常 pick は LEG を混ぜない", cadOpsSrc.indexOf("opts.includeLeg") >= 0 || cadOpsSrc.indexOf("opts && opts.includeLeg") >= 0);
 ok("測定ピックは近い Pole より JB を優先できる", cadOpsSrc.indexOf("function pickFromHits") >= 0 && cadOpsSrc.indexOf("function jointNearClick") >= 0);
 ok("LEG 実形状の境界を公開", legsSrc.indexOf("function getLegMeshBounds") >= 0);
-ok("キャッシュ更新", indexSrc.indexOf("v3-measure.js?v=20261027-m109") >= 0 && indexSrc.indexOf("v3-cad-ops.js?v=20261027-meas3") >= 0 && indexSrc.indexOf("legs.js?v=20261027-h1") >= 0);
+ok("キャッシュ更新", indexSrc.indexOf("v3-measure.js?v=20261203-v320") >= 0 && indexSrc.indexOf("measure-product.js?v=20261203-v320") >= 0 && indexSrc.indexOf("v3-cad-ops.js?v=20261203-dbl2") >= 0 && indexSrc.indexOf("legs.js?v=20261202-foot1") >= 0);
 
 function vec(x, y, z) {
   return { x: x, y: y, z: z, clone: function () { return vec(this.x, this.y, this.z); } };
@@ -76,12 +76,12 @@ const joints = [
   { id: "j4", x: 200, y: 0, z: 0 },
 ];
 const poles = [
-  { id: "p0", a: 0, b: 1, mesh: { visible: true } },
-  { id: "p1", a: 1, b: 2, mesh: { visible: true } },
-  { id: "p2", a: 2, b: 3, mesh: { visible: true } },
+  { id: "p0", a: 0, b: 1, lengthMm: 400, mesh: { visible: true } },
+  { id: "p1", a: 1, b: 2, lengthMm: 400, mesh: { visible: true } },
+  { id: "p2", a: 2, b: 3, lengthMm: 400, mesh: { visible: true } },
 ];
 const beams = [
-  { id: "b0", a: 0, b: 4, mesh: { visible: true } },
+  { id: "b0", a: 0, b: 4, lengthMm: 200, mesh: { visible: true } },
 ];
 const legs = [makeLeg(joints[0], "leg0")];
 const jointMeshes = joints.map(function () { return { visible: true }; });
@@ -103,6 +103,8 @@ const windowObj = {
   LEG_BASE_R: LEG_R,
   getVerticalJbHalfMm: function () { return JB_Y_HALF; },
   getTopCapHeightMm: function () { return TC; },
+  BEAM_LENGTH_OPTIONS: [25, 50, 100, 150, 200, 300, 400, 500, 600, 800],
+  POLE_LENGTH_OPTIONS: [50, 100, 200, 300, 400, 500, 600, 800],
   getLegMeshBounds: getLegMeshBounds,
   resolveLegJointIndex: function (leg) { return leg.jointIndex; },
   THREE: undefined,
@@ -136,6 +138,12 @@ const sandbox = {
 };
 sandbox.window = windowObj;
 
+const commonSrc = fs.readFileSync(path.join(root, "js/utils/common.js"), "utf8");
+const dimSrc = fs.readFileSync(path.join(root, "js/app/dimension-utils.js"), "utf8");
+const prodSrc = fs.readFileSync(path.join(root, "js/app/measure-product.js"), "utf8");
+vm.runInNewContext(commonSrc, sandbox);
+vm.runInNewContext(dimSrc, sandbox);
+vm.runInNewContext(prodSrc, sandbox);
 vm.runInNewContext(cadOpsSrc, sandbox);
 vm.runInNewContext(measureSrc, sandbox);
 const api = windowObj.v3Measure;
@@ -160,33 +168,30 @@ ok("中間 JB は TopCap なし", api.jointHasTopCap(1) === false);
 
 const dimOuter = api.makeDim("外々", "y", { kind: "leg", index: 0 }, { kind: "joint", index: 3 });
 const floorY = liveLeg.bounds.minY;
-const topY = 1200 + JB_Y_HALF + TC;
-ok("LEG→最上段JB 外々は床〜TopCap上面", dimOuter && !dimOuter.invalid && Math.abs(dimOuter.mm - (topY - floorY)) < 1e-6, String(dimOuter && dimOuter.mm));
+ok("LEG→最上段JB 外々は製品床〜TopCap", dimOuter && !dimOuter.invalid && Math.abs(dimOuter.mm - 1342.2) < 1e-6, String(dimOuter && dimOuter.mm));
 ok("床は最下JB中心-22.0", Math.abs(floorY - (-22)) < 1e-6, String(floorY));
 ok("外々の基準面表示", dimOuter.startFace && dimOuter.startFace.plane.indexOf("床接地") >= 0 && dimOuter.endFace.member === "JB+TopCap" && dimOuter.endFace.plane === "最上面");
 
 const dimNoCap = api.makeDim("外々", "y", { kind: "leg", index: 0 }, { kind: "joint", index: 2 });
-const topNoCap = 800 + JB_Y_HALF;
-ok("TopCap なしは JB 外形上端", dimNoCap && !dimNoCap.invalid && Math.abs(dimNoCap.mm - (topNoCap - floorY)) < 1e-6, String(dimNoCap && dimNoCap.mm));
+ok("TopCap なしは JB 外形上端", dimNoCap && !dimNoCap.invalid && Math.abs(dimNoCap.mm - 903.7) < 1e-6, String(dimNoCap && dimNoCap.mm));
 ok("TopCap なしのラベル", dimNoCap.endFace && dimNoCap.endFace.member === "JB" && dimNoCap.endFace.plane === "外形上端");
 
-const productOuter = 12.9 + 18.2 + 3 * 400 + 2.2;
-ok("未実測400は名目ピッチ＋製品端部", Math.abs(dimOuter.mm - productOuter) < 1e-6, String(dimOuter && dimOuter.mm));
+ok("3本POLE400の製品外形", Math.abs(dimOuter.mm - 1342.2) < 1e-6, String(dimOuter && dimOuter.mm));
 
 const oldY = legs[0].mesh.position.y;
 legs[0].mesh.position.y = oldY - 30;
 const dimMoved = api.makeDim("外々", "y", { kind: "leg", index: 0 }, { kind: "joint", index: 3 });
-ok("LEG配置を変えると外々が変わる", dimMoved && Math.abs(dimMoved.mm - (dimOuter.mm + 30)) < 1e-6, String(dimMoved && dimMoved.mm));
+ok("LEGメッシュを動かしても製品実寸は変わらない", dimMoved && Math.abs(dimMoved.mm - dimOuter.mm) < 1e-6, String(dimMoved && dimMoved.mm));
 legs[0].mesh.position.y = oldY;
 
 const dimC2c = api.makeDim("芯々", "y", { kind: "joint", index: 0 }, { kind: "joint", index: 3 });
-ok("既存 芯々 はジョイント中心差", dimC2c && !dimC2c.invalid && Math.abs(dimC2c.mm - 1200) < 1e-6);
+ok("芯々は製品POLEピッチ", dimC2c && !dimC2c.invalid && Math.abs(dimC2c.mm - 3 * (418.3 + 18.0)) < 1e-6, String(dimC2c && dimC2c.mm));
 
 const dimInner = api.makeDim("内々", "x", { kind: "joint", index: 0 }, { kind: "joint", index: 4 });
-ok("既存 内々 は重なり判定を維持", dimInner && !dimInner.invalid && Math.abs(dimInner.mm - (200 - 2 * JOINT_R)) < 1e-6, String(dimInner && dimInner.mm));
+ok("水平 内々は JB 本体", dimInner && !dimInner.invalid && Math.abs(dimInner.mm - 200) < 1e-6, String(dimInner && dimInner.mm));
 
 const dimOuterX = api.makeDim("外々", "x", { kind: "joint", index: 0 }, { kind: "joint", index: 4 });
-ok("水平 外々 に TopCap を足さない", dimOuterX && Math.abs(dimOuterX.mm - (200 + 2 * JOINT_R)) < 1e-6);
+ok("水平 外々に TopCap を足さない", dimOuterX && Math.abs(dimOuterX.mm - 240.8) < 1e-6, String(dimOuterX && dimOuterX.mm));
 
 const dimC2cLeg = api.makeDim("芯々", "y", { kind: "leg", index: 0 }, { kind: "joint", index: 0 });
 ok("LEG 芯々は中心座標を使う", dimC2cLeg && !dimC2cLeg.invalid && dimC2cLeg.startFace.plane === "中心");

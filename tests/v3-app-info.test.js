@@ -28,11 +28,11 @@ vm.runInNewContext(
 
 const info = sandbox.window.v3AppInfo;
 ok("正本がある", !!info);
-ok("製品バージョン 3.1.0", info.product === "3.1.0");
-ok("表示は v3.1.0", info.productLabel() === "v3.1.0");
-ok("shortLabel は製品版のみ", info.shortLabel() === "v3.1.0");
+ok("製品バージョン 3.2.0", info.product === "3.2.0");
+ok("表示は v3.2.0", info.productLabel() === "v3.2.0");
+ok("shortLabel は製品版のみ", info.shortLabel() === "v3.2.0");
 ok("内部フェーズは残す", info.phase === "CUI-3B.1");
-ok("内部ラベルにフェーズを含む", info.internalLabel() === "v3.1.0 · CUI-3B.1");
+ok("内部ラベルにフェーズを含む", info.internalLabel() === "v3.2.0 · CUI-3B.1");
 ok("shortLabel に CUI を出さない", info.shortLabel().indexOf("CUI") < 0);
 
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
@@ -42,13 +42,13 @@ const verBtn = indexSrc.slice(
   indexSrc.indexOf("</button>", indexSrc.indexOf('id="v3-north-ver"'))
 );
 
-ok("ヘッダー静的表示は v3.1.0", verBtn.indexOf(">v3.1.0<") >= 0);
+ok("ヘッダー静的表示は v3.2.0", verBtn.indexOf(">v3.2.0<") >= 0);
 ok("ヘッダーボタンに CUI-3B.1 を出さない", verBtn.indexOf("CUI-3B.1") < 0);
 ok("ヘッダーに v3.0.0 を残さない", verBtn.indexOf("v3.0.0") < 0);
 ok("フェーズ要素は hidden", /id="v3-north-ver-phase"[^>]*hidden/.test(verBtn));
 ok("CSS でフェーズ非表示", indexSrc.indexOf(".v3-north-ver-phase{ display:none; }") >= 0);
-ok("app-info キャッシュ", indexSrc.indexOf("v3-app-info.js?v=20261027-v31") >= 0);
-ok("north キャッシュ", indexSrc.indexOf("v3-north.js?v=20261027-v31") >= 0);
+ok("app-info キャッシュ", indexSrc.indexOf("v3-app-info.js?v=20261203-v320") >= 0);
+ok("north キャッシュ", indexSrc.indexOf("v3-north.js?v=20261203-v320") >= 0);
 ok("ヘッダーは productLabel を使う", northSrc.indexOf("info.productLabel()") >= 0);
 ok("通常ダイアログは製品バージョンのみ", northSrc.indexOf('row("製品バージョン", info.productLabel())') >= 0);
 ok("フェーズは STAFF 時のみ", northSrc.indexOf("実装フェーズ") >= 0 && northSrc.indexOf("isCubeRackStaffMode") >= 0);

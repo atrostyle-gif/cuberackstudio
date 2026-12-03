@@ -16,7 +16,7 @@
   const DEFAULT_W = 112;
   const RADIAL_SLOTS = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
   const RADIAL_CMDS = {
-    select: 1, beam: 1, pole: 1, leg: 1, connect: 1,
+    select: 1, beam: 1, pole: 1, structure: 1, leg: 1, connect: 1,
     length: 1, material: 1, delete: 1, shelf: 1, wall: 1, move: 1,
     rotate: 1, duplicate: 1, clusterDel: 1, autolayout: 1, dimension: 1, estimate: 1,
     colorchart: 1, drawing: 1,
@@ -27,7 +27,7 @@
   ];
   const DEFAULT_CAD_ICONS = [
     "select",
-    "beam", "pole", "leg", "connect",
+    "beam", "pole", "structure", "leg", "connect",
     "length", "material",
     "shelf",
     "move", "rotate", "duplicate", "clusterDel", "autolayout",

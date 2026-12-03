@@ -338,7 +338,12 @@ sandbox.window = sandbox;
 sandbox.global = sandbox;
 sandbox.self = sandbox;
 sandbox.addEventListener = function () {};
+sandbox.BEAM_LENGTH_OPTIONS = [25, 50, 100, 150, 200, 300, 400, 500, 600, 800];
+sandbox.POLE_LENGTH_OPTIONS = [50, 100, 200, 300, 400, 500, 600, 800];
+vm.runInNewContext(fs.readFileSync(path.join(root, "js/utils/common.js"), "utf8"), sandbox, { filename: "common.js" });
+vm.runInNewContext(fs.readFileSync(path.join(root, "js/app/dimension-utils.js"), "utf8"), sandbox, { filename: "dimension-utils.js" });
 vm.runInNewContext(fs.readFileSync(path.join(root, "js/ui/v3-user-axes.js"), "utf8"), sandbox, { filename: "v3-user-axes.js" });
+vm.runInNewContext(fs.readFileSync(path.join(root, "js/app/measure-product.js"), "utf8"), sandbox, { filename: "measure-product.js" });
 vm.runInNewContext(fs.readFileSync(path.join(root, "js/ui/v3-measure.js"), "utf8"), sandbox, { filename: "v3-measure.js" });
 const m = sandbox.v3Measure;
 
@@ -354,8 +359,7 @@ const m = sandbox.v3Measure;
   const liveA = m.resolveRef({ kind: "joint", id: "a" });
   const liveB = m.resolveRef({ kind: "joint", id: "b" });
   const c2c = m.axisValue("芯々", liveA, liveB, "x");
-  const err = (c2c.mm || 0) - 100000;
-  record("寸法測定 100m 芯々", "calc", err, JSON.stringify(c2c), c2c.ok && Math.abs(err) < 1e-6);
+  record("未接続100mは製品実寸を確定しない", "calc", 0, JSON.stringify(c2c), c2c.ok === false);
 }
 
 {

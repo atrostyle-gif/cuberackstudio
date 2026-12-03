@@ -6,6 +6,8 @@
 
   const CORE_PRICE_PART_KEYS = [
     "jointBall", "jointCap", "topCap", "sideCap", "legBoss", "leg",
+    "levelingFootA", "levelingFootB",
+    "pushrodS", "pushrodL",
     "m5Screw", "beamNut",
     "beam_25", "beam_50", "beam_100", "beam_150", "beam_200",
     "beam_300", "beam_400", "beam_500", "beam_600", "beam_800",
@@ -16,6 +18,11 @@
   const BUNDLED_PARTS_CATALOG = (window.PARTS_CATALOG && typeof window.PARTS_CATALOG === "object")
     ? JSON.parse(JSON.stringify(window.PARTS_CATALOG))
     : {};
+  const BUNDLED_PART_PRICE_BY_MATERIAL = (window.PART_PRICE_BY_MATERIAL && typeof window.PART_PRICE_BY_MATERIAL === "object")
+    ? JSON.parse(JSON.stringify(window.PART_PRICE_BY_MATERIAL))
+    : {};
+  const BUNDLED_OFFICIAL_PRICE_KEYS = ["pushrodS", "pushrodL"];
+  const BUNDLED_OFFICIAL_WEIGHT_KEYS = ["levelingFootA", "levelingFootB"];
 
   // IRON 850円は確定。BS 1,790 / SUS 1,385 は暫定参考値で、未設定のまま残す。
   const BEAM_500_CONFIRMED_IRON = 850;
@@ -23,7 +30,7 @@
 
   const BASIC_PART_KEYS = [
     "jointBall", "jointCap", "topCap", "sideCap",
-    "legBoss", "leg", "beamNut", "m5Screw",
+    "legBoss", "leg", "levelingFootA", "levelingFootB", "pushrodS", "pushrodL", "beamNut", "m5Screw",
   ];
 
   function catalogKeyRank(key) {
@@ -68,18 +75,35 @@
     CORE_PRICE_PART_KEYS.forEach((key) => {
       const bundled = BUNDLED_PARTS_CATALOG[key];
       if (!isPlainObject(catalog.partsCatalog[key])) {
-        catalog.partsCatalog[key] = bundled
-          ? {
-              label: bundled.label,
-              unitWeightG: bundled.unitWeightG,
-              unitPrice: bundled.unitPrice,
-            }
-          : { label: key, unitWeightG: 0, unitPrice: 0 };
+        if (bundled && bundled.priceUnregistered) {
+          const stub = {
+            label: bundled.label || key,
+            priceUnregistered: true,
+            ironOnly: !!bundled.ironOnly,
+          };
+          if (bundled.unitWeightG != null && bundled.unitWeightG !== "") {
+            stub.unitWeightG = bundled.unitWeightG;
+          }
+          if (bundled.unitWeightByMaterial) {
+            stub.unitWeightByMaterial = JSON.parse(JSON.stringify(bundled.unitWeightByMaterial));
+          }
+          catalog.partsCatalog[key] = stub;
+        } else {
+          catalog.partsCatalog[key] = bundled
+            ? JSON.parse(JSON.stringify(bundled))
+            : { label: key, unitWeightG: 0, unitPrice: 0 };
+        }
       } else {
         const item = catalog.partsCatalog[key];
         if (!item.label && bundled && bundled.label) item.label = bundled.label;
         if ((item.unitWeightG == null || item.unitWeightG === "") && bundled) {
           item.unitWeightG = bundled.unitWeightG;
+        }
+        if (!item.unitWeightByMaterial && bundled && bundled.unitWeightByMaterial) {
+          item.unitWeightByMaterial = JSON.parse(JSON.stringify(bundled.unitWeightByMaterial));
+        }
+        if (!Array.isArray(item.materials) && bundled && Array.isArray(bundled.materials)) {
+          item.materials = bundled.materials.slice();
         }
       }
       if (!isPlainObject(catalog.partPriceByMaterial[key])) {
@@ -284,6 +308,82 @@
     });
   }
 
+  /**
+   * レベリングフットは単価未登録のまま IRON 重量のみ確定。
+   * リモートに重量が無い／0 の stub があってもローカル確定値を落とさない。
+   * 単価が正式登録された後は、欠けている重量のみバンドルから補完する。
+   */
+  function preserveBundledOfficialLevelingFootWeights(partsCatalog) {
+    if (!isPlainObject(partsCatalog)) return;
+    BUNDLED_OFFICIAL_WEIGHT_KEYS.forEach((key) => {
+      const bundled = BUNDLED_PARTS_CATALOG[key];
+      if (!bundled) return;
+      if (!isPlainObject(partsCatalog[key])) {
+        partsCatalog[key] = JSON.parse(JSON.stringify(bundled));
+        return;
+      }
+      const item = partsCatalog[key];
+      const stillUnpriced = !!(item.priceUnregistered || bundled.priceUnregistered)
+        && !(Number(item.unitPrice) > 0);
+      if (stillUnpriced) {
+        if (bundled.unitWeightG != null && bundled.unitWeightG !== "") {
+          item.unitWeightG = bundled.unitWeightG;
+        }
+        if (bundled.unitWeightByMaterial) {
+          item.unitWeightByMaterial = JSON.parse(JSON.stringify(bundled.unitWeightByMaterial));
+        }
+      } else {
+        if ((item.unitWeightG == null || item.unitWeightG === "") && bundled.unitWeightG != null) {
+          item.unitWeightG = bundled.unitWeightG;
+        }
+        if (!item.unitWeightByMaterial && bundled.unitWeightByMaterial) {
+          item.unitWeightByMaterial = JSON.parse(JSON.stringify(bundled.unitWeightByMaterial));
+        }
+      }
+      if (bundled.ironOnly) item.ironOnly = true;
+      if (!item.label && bundled.label) item.label = bundled.label;
+      if (stillUnpriced) item.priceUnregistered = true;
+    });
+  }
+
+  function preserveBundledOfficialPushrod(partsCatalog, partPriceByMaterial) {
+    if (!isPlainObject(partsCatalog)) return;
+    BUNDLED_OFFICIAL_PRICE_KEYS.forEach((key) => {
+      const bundled = BUNDLED_PARTS_CATALOG[key];
+      if (!bundled || bundled.priceUnregistered) return;
+      const item = partsCatalog[key];
+      const matRow = isPlainObject(partPriceByMaterial) ? partPriceByMaterial[key] : null;
+      const remotePriced = !!(item && Number(item.unitPrice) > 0)
+        || !!(matRow && typeof matRow.IRON === "number");
+      if (!item || item.priceUnregistered || !remotePriced) {
+        partsCatalog[key] = JSON.parse(JSON.stringify(bundled));
+      } else {
+        if (!item.unitWeightByMaterial && bundled.unitWeightByMaterial) {
+          item.unitWeightByMaterial = JSON.parse(JSON.stringify(bundled.unitWeightByMaterial));
+        }
+        if (!Array.isArray(item.materials) && Array.isArray(bundled.materials)) {
+          item.materials = bundled.materials.slice();
+        }
+        if (item.priceUnregistered && Number(item.unitPrice) > 0) {
+          delete item.priceUnregistered;
+        }
+      }
+      const bundledMat = BUNDLED_PART_PRICE_BY_MATERIAL[key];
+      if (!isPlainObject(bundledMat) || !isPlainObject(partPriceByMaterial)) return;
+      if (!isPlainObject(partPriceByMaterial[key])) {
+        partPriceByMaterial[key] = JSON.parse(JSON.stringify(bundledMat));
+        return;
+      }
+      const row = partPriceByMaterial[key];
+      Object.keys(bundledMat).forEach((m) => {
+        if (typeof row[m] !== "number" && typeof bundledMat[m] === "number") {
+          row[m] = bundledMat[m];
+        }
+      });
+      if (row.BS != null && bundledMat.BS == null) delete row.BS;
+    });
+  }
+
   function applyPriceCatalog(payload) {
     if (!payload || typeof payload !== "object") return false;
 
@@ -349,6 +449,8 @@
         : {};
     }
 
+    preserveBundledOfficialPushrod(window.PARTS_CATALOG, window.PART_PRICE_BY_MATERIAL);
+    preserveBundledOfficialLevelingFootWeights(window.PARTS_CATALOG);
     syncUnitPriceFromIron(window.PARTS_CATALOG, window.PART_PRICE_BY_MATERIAL);
     window.__IRON_PRICE_UNIFIED__ = true;
 
@@ -442,6 +544,10 @@
     for (const key of CORE_PRICE_PART_KEYS) {
       const cat = catalog?.partsCatalog?.[key];
       const mat = catalog?.partPriceByMaterial?.[key];
+
+      if (cat && cat.priceUnregistered && typeof cat.unitPrice !== "number") {
+        continue;
+      }
 
       if (!cat || typeof cat.unitPrice !== "number") {
         issue(key, "unitPrice", "基本単価が未設定です");

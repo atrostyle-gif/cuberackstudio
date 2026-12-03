@@ -25,6 +25,12 @@
     });
   }
 
+  // 棚板端面アングル 3.0mm + クリアランス 0.25mm。両側 6.5mm。アングル形状は未確定のため描画しない。
+  const SHELF_ANGLE_THICK_MM = 3.0;
+  const SHELF_ANGLE_CLEARANCE_MM = 0.25;
+  const SHELF_END_GAP_MM = SHELF_ANGLE_THICK_MM + SHELF_ANGLE_CLEARANCE_MM;
+  const SHELF_BOTH_GAPS_MM = SHELF_END_GAP_MM * 2;
+
   // beam/poleの長さを取得
   // 座標から計算した長さを優先（beamの長さ変更に追従するため）
   function getConnectorLength(aIdx, bIdx, isPole = false) {
@@ -38,6 +44,116 @@
     const dy = b.y - a.y;
     const dz = b.z - a.z;
     return Math.hypot(dx, dy, dz);
+  }
+
+  function productDrawOn() {
+    return !!(window.v3ProductDraw && typeof window.v3ProductDraw.isEnabled === "function" && window.v3ProductDraw.isEnabled());
+  }
+
+  function productPipeOd() {
+    if (window.v3MeasureProduct && Number(window.v3MeasureProduct.PIPE_OD) > 0) return Number(window.v3MeasureProduct.PIPE_OD);
+    if (window.v3ProductDraw && Number(window.v3ProductDraw.PIPE_OD) > 0) return Number(window.v3ProductDraw.PIPE_OD);
+    return 13;
+  }
+
+  function productJbHorz() {
+    if (window.v3MeasureProduct && Number(window.v3MeasureProduct.MEASURE_JB_HORZ) > 0) {
+      return Number(window.v3MeasureProduct.MEASURE_JB_HORZ);
+    }
+    if (window.v3ProductDraw && Number(window.v3ProductDraw.JB_HORZ) > 0) return Number(window.v3ProductDraw.JB_HORZ);
+    return 18.3;
+  }
+
+  function beamSkuBetween(aIdx, bIdx) {
+    const beams = window.beams || [];
+    const js = window.joints || [];
+    for (let i = 0; i < beams.length; i++) {
+      const c = beams[i];
+      if (!c) continue;
+      if (!((c.a === aIdx && c.b === bIdx) || (c.a === bIdx && c.b === aIdx))) continue;
+      if (window.v3MeasureProduct && typeof window.v3MeasureProduct.beamSkuOf === "function") {
+        try {
+          const sku = window.v3MeasureProduct.beamSkuOf(c, js);
+          if (sku && Number(sku.sku) > 0) return Number(sku.sku);
+        } catch (e) {}
+      }
+      const stored = Number(c.lengthMm);
+      if (stored > 0) return stored;
+    }
+    const cad = getConnectorLength(aIdx, bIdx, false);
+    return cad > 0 ? cad : 0;
+  }
+
+  function beamProductC2cMm(aIdx, bIdx) {
+    const sku = beamSkuBetween(aIdx, bIdx);
+    if (window.v3MeasureProduct && typeof window.v3MeasureProduct.beamCenterPitch === "function" && sku > 0) {
+      const c2c = Number(window.v3MeasureProduct.beamCenterPitch(sku));
+      if (c2c > 0) return c2c;
+    }
+    if (typeof window.getBeamEffectiveLengthMm === "function" && sku > 0) {
+      const leff = Number(window.getBeamEffectiveLengthMm(sku));
+      if (leff > 0) return leff + productJbHorz();
+    }
+    if (window.v3MeasureProduct && typeof window.v3MeasureProduct.getJointWorld === "function") {
+      const wa = window.v3MeasureProduct.getJointWorld(aIdx);
+      const wb = window.v3MeasureProduct.getJointWorld(bIdx);
+      if (wa && wb) {
+        const d = Math.hypot(wb.x - wa.x, wb.y - wa.y, wb.z - wa.z);
+        if (d > 1) return d;
+      }
+    }
+    return getConnectorLength(aIdx, bIdx, false);
+  }
+
+  function beamProductInnerMm(aIdx, bIdx) {
+    return Math.max(0, beamProductC2cMm(aIdx, bIdx) - productPipeOd());
+  }
+
+  function shelfSizeFromInnerMm(innerMm) {
+    return Math.max(1, Number(innerMm) - SHELF_BOTH_GAPS_MM);
+  }
+
+  function shelfSizeFromC2c(c2c) {
+    return shelfSizeFromInnerMm(Math.max(0, Number(c2c) - productPipeOd()));
+  }
+
+  function shelfDisplayPoints(j4) {
+    if (!Array.isArray(j4) || j4.length !== 4) return null;
+    const useProd = productDrawOn();
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      const idx = j4[i];
+      let p = null;
+      if (useProd && window.v3MeasureProduct && typeof window.v3MeasureProduct.getJointWorld === "function") {
+        p = window.v3MeasureProduct.getJointWorld(idx);
+      }
+      if (!p) p = window.joints && window.joints[idx];
+      if (!p) return null;
+      out.push(p);
+    }
+    return out;
+  }
+
+  function aabbCenter(pts, fallback) {
+    if (pts && pts.length === 4) {
+      let minX = Infinity, minY = Infinity, minZ = Infinity;
+      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      for (let i = 0; i < 4; i++) {
+        const p = pts[i];
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+        minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+      }
+      return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: (minZ + maxZ) / 2 };
+    }
+    if (fallback) {
+      return {
+        x: (fallback.minX + fallback.maxX) / 2,
+        y: (fallback.minY + fallback.maxY) / 2,
+        z: (fallback.minZ + fallback.maxZ) / 2,
+      };
+    }
+    return null;
   }
 
   function computeBoundsFromJoints(j4, isPanel = false) {
@@ -123,8 +239,7 @@
         }
       });
     } else {
-      // 棚板：X方向のbeamの長さが幅、Z方向のbeamの長さが奥行き
-      // 4つの辺をチェックして、X方向とZ方向のbeamを特定
+      // 棚板：製品実寸の BEAM 内々を幅・奥行の基準にする（CAD 名目長は使わない）
       const edges = [
         [j4[0], j4[1]],
         [j4[1], j4[2]],
@@ -143,13 +258,13 @@
         
         // X方向のbeam（幅）
         if (dx > dz && dy < 1) {
-          const len = getConnectorLength(aIdx, bIdx, false);
-          if (len > widthMm) widthMm = len;
+          const inner = beamProductInnerMm(aIdx, bIdx);
+          if (inner > widthMm) widthMm = inner;
         }
         // Z方向のbeam（奥行き）
         if (dz > dx && dy < 1) {
-          const len = getConnectorLength(aIdx, bIdx, false);
-          if (len > depthMm) depthMm = len;
+          const inner = beamProductInnerMm(aIdx, bIdx);
+          if (inner > depthMm) depthMm = inner;
         }
       });
     }
@@ -195,8 +310,12 @@
         maxY: maxY - inset,
         maxZ: maxZ - inset,
         pts,
-        widthMm: Math.max(1, widthMm - boardInset * 2),
-        depthMm: Math.max(1, depthMm - boardInset * 2),
+        innerWidthMm: widthMm,
+        innerDepthMm: depthMm,
+        widthMm: shelfSizeFromInnerMm(widthMm),
+        depthMm: shelfSizeFromInnerMm(depthMm),
+        endGapMm: SHELF_END_GAP_MM,
+        bothGapsMm: SHELF_BOTH_GAPS_MM,
       };
     }
   }
@@ -205,9 +324,8 @@
     return new THREE.Vector3(j.x, j.y, j.z);
   }
 
-  function quadFrameFromJoints(j4) {
-    const pts = (j4 || []).map((i) => window.joints?.[i]).filter(Boolean);
-    if (pts.length !== 4) return null;
+  function quadFrameFromPts(pts) {
+    if (!pts || pts.length !== 4) return null;
     const p = pts.map(vector3FromJoint);
     const center = new THREE.Vector3();
     p.forEach((v) => center.add(v));
@@ -250,6 +368,70 @@
       minV = Math.min(minV, dv); maxV = Math.max(maxV, dv);
     });
     return { center, u, v, n, width: maxU - minU, depth: maxV - minV };
+  }
+
+  function quadFrameFromJoints(j4) {
+    const pts = (j4 || []).map((i) => window.joints?.[i]).filter(Boolean);
+    return quadFrameFromPts(pts);
+  }
+
+  function computeShelfPlan(j4) {
+    const b = computeBoundsFromJoints(j4, false);
+    if (!b) return null;
+    let widthMm = b.widthMm;
+    let depthMm = b.depthMm;
+    let aligned = true;
+    let u = null;
+    let v = null;
+    let n = null;
+    const pts = shelfDisplayPoints(j4);
+    if (typeof THREE !== "undefined" && THREE && pts && pts.length === 4) {
+      const frame = quadFrameFromPts(pts);
+      if (frame) {
+        aligned = isWorldAlignedNormal(frame.n, "y");
+        u = frame.u;
+        v = frame.v;
+        n = frame.n;
+        if (!aligned) {
+          widthMm = shelfSizeFromC2c(frame.width);
+          depthMm = shelfSizeFromC2c(frame.depth);
+        }
+      }
+    }
+    const c = aabbCenter(pts, b);
+    return {
+      widthMm: widthMm,
+      depthMm: depthMm,
+      innerWidthMm: (b.innerWidthMm != null) ? b.innerWidthMm : (widthMm + SHELF_BOTH_GAPS_MM),
+      innerDepthMm: (b.innerDepthMm != null) ? b.innerDepthMm : (depthMm + SHELF_BOTH_GAPS_MM),
+      cx: c ? c.x : 0,
+      cy: c ? c.y : 0,
+      cz: c ? c.z : 0,
+      aligned: aligned,
+      u: u,
+      v: v,
+      n: n,
+      endGapMm: SHELF_END_GAP_MM,
+      bothGapsMm: SHELF_BOTH_GAPS_MM,
+    };
+  }
+
+  function layoutShelfBox(mesh, j4, thickness) {
+    const plan = computeShelfPlan(j4);
+    if (!plan || !mesh) return null;
+    const t = Math.max(1, Number(thickness || 6));
+    mesh.geometry = new THREE.BoxGeometry(plan.widthMm, t, plan.depthMm);
+    mesh.position.set(plan.cx, plan.cy, plan.cz);
+    if (plan.aligned || !plan.u || !plan.n || !plan.v) {
+      mesh.quaternion.identity();
+    } else {
+      if (plan.n.y < 0) {
+        plan.n.negate();
+        plan.v.negate();
+      }
+      mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(plan.u, plan.n, plan.v));
+    }
+    return plan;
   }
 
   function cellKeyFromJoints(j4) {
@@ -364,36 +546,11 @@
 
     shelves.forEach(s => {
       if (!boardTouches(s, indexSet)) return;
-      const frame = quadFrameFromJoints(s.j4);
-      const b = computeBoundsFromJoints(s.j4, false);
-      if (!frame && !b) return;
-
       const thickness = Math.max(1, Number(s.thicknessMm || 6));
-      const inset = 12;
       const mat = getBoardMaterial(s.material || "足場板");
       const mesh = new THREE.Mesh(undefined, mat);
-
-      // 水平・ワールド軸に乗る棚板はAABBのまま置く。
-      // 回転フレームに AABB の width/depth を載せると軸が入れ替わり、隣区画にはみ出す。
-      if (frame && !isWorldAlignedNormal(frame.n, "y")) {
-        if (frame.n.y < 0) {
-          frame.n.negate();
-          frame.v.negate();
-        }
-        const w = Math.max(1, frame.width - inset);
-        const d = Math.max(1, frame.depth - inset);
-        mesh.geometry = new THREE.BoxGeometry(w, thickness, d);
-        mesh.position.copy(frame.center);
-        mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(frame.u, frame.n, frame.v));
-      } else if (b) {
-        const w = b.widthMm || Math.max(1, b.maxX - b.minX);
-        const d = b.depthMm || Math.max(1, b.maxZ - b.minZ);
-        mesh.geometry = new THREE.BoxGeometry(w, thickness, d);
-        mesh.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
-        mesh.quaternion.identity();
-      } else {
-        return;
-      }
+      const plan = layoutShelfBox(mesh, s.j4, thickness);
+      if (!plan) return;
 
       mesh.userData = { type: "shelf", shelfIndex: shelves.indexOf(s) };
       if (window.rackGroup) window.rackGroup.add(mesh);
@@ -518,8 +675,96 @@
     return true;
   };
   
+  function shelfMeshSize(mesh, shelf) {
+    const params = mesh && mesh.geometry && mesh.geometry.parameters;
+    let widthMm = params && Number(params.width);
+    let thickMm = params && Number(params.height);
+    let depthMm = params && Number(params.depth);
+    if (!(widthMm > 0) || !(depthMm > 0) || !(thickMm > 0)) {
+      const plan = shelf && shelf.j4 ? computeShelfPlan(shelf.j4) : null;
+      widthMm = plan && plan.widthMm > 0 ? plan.widthMm : 1;
+      depthMm = plan && plan.depthMm > 0 ? plan.depthMm : 1;
+      thickMm = Math.max(1, Number((shelf && shelf.thicknessMm) || 6));
+    }
+    return {
+      widthMm: widthMm,
+      depthMm: depthMm,
+      thickMm: Math.max(1, thickMm),
+    };
+  }
+
+  // 図面用。CAD の製品実寸メッシュと同じ位置・寸法・色を渡す。
+  // 壁板は含めない。アングルは描画しない。寸法式は再計算せず既存 BoxGeometry / plan を使う。
+  function exportSnapshot() {
+    const THREE = (typeof window !== "undefined" && window.THREE) ? window.THREE : null;
+    if (!THREE) return [];
+    const list = window.shelves || [];
+    if (!list.length) return [];
+    const mtx = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    const items = [];
+    for (let i = 0; i < list.length; i++) {
+      const shelf = list[i];
+      const mesh = shelf && shelf.mesh;
+      if (!mesh || mesh.visible === false) continue;
+      try {
+        if (mesh.updateWorldMatrix) mesh.updateWorldMatrix(true, false);
+      } catch (eUp) {}
+      const size = shelfMeshSize(mesh, shelf);
+      if (mesh.matrixWorld && typeof mesh.matrixWorld.decompose === "function") {
+        mesh.matrixWorld.decompose(pos, quat, scl);
+      } else {
+        pos.set(
+          Number(mesh.position && mesh.position.x) || 0,
+          Number(mesh.position && mesh.position.y) || 0,
+          Number(mesh.position && mesh.position.z) || 0
+        );
+        if (mesh.quaternion) quat.copy(mesh.quaternion);
+        else quat.identity();
+      }
+      // preview 側は単位 Box。CAD 実寸を scale に載せる。
+      scl.set(size.widthMm, size.thickMm, size.depthMm);
+      mtx.compose(pos, quat, scl);
+      const col = mesh.material && mesh.material.color ? mesh.material.color : null;
+      items.push({
+        arr: mtx.toArray(),
+        r: col ? col.r : 0.83,
+        gc: col ? col.g : 0.65,
+        b: col ? col.b : 0.45,
+      });
+    }
+    if (!items.length) return [];
+    const matrices = new Array(items.length * 16);
+    const colors = new Array(items.length * 3);
+    for (let i = 0; i < items.length; i++) {
+      for (let k = 0; k < 16; k++) matrices[i * 16 + k] = items[i].arr[k];
+      colors[i * 3] = items[i].r;
+      colors[i * 3 + 1] = items[i].gc;
+      colors[i * 3 + 2] = items[i].b;
+    }
+    return [{
+      kind: "shelfBoard",
+      mat: "SHELF",
+      count: items.length,
+      matrices: matrices,
+      colors: colors,
+    }];
+  }
+
   // 外部からも使用できるように公開
   window.computeBoardBoundsFromJoints = computeBoundsFromJoints;
+  window.computeShelfProductPlan = computeShelfPlan;
+  window.v3ShelfProduct = {
+    ANGLE_THICK_MM: SHELF_ANGLE_THICK_MM,
+    CLEARANCE_MM: SHELF_ANGLE_CLEARANCE_MM,
+    END_GAP_MM: SHELF_END_GAP_MM,
+    BOTH_GAPS_MM: SHELF_BOTH_GAPS_MM,
+    computePlan: computeShelfPlan,
+    sizeFromInner: shelfSizeFromInnerMm,
+    exportSnapshot: exportSnapshot,
+  };
 
   // -----------------------------
   // 追加API（UI/マウスから呼ぶ）
@@ -755,12 +1000,11 @@
         return;
       }
     } else {
-      // 棚板：beamの長さから決定したサイズを使用
-      const w = b.widthMm || Math.max(1, b.maxX - b.minX);
-      const d = b.depthMm || Math.max(1, b.maxZ - b.minZ);
-      geo = new THREE.BoxGeometry(w, thickness, d);
-      mesh.geometry = geo;
-      mesh.position.set(centerX, centerY, centerZ);
+      const plan = layoutShelfBox(mesh, selectedJoints4, thickness);
+      if (!plan) {
+        hideBoardPreview();
+        return;
+      }
     }
 
     // 既存のプレビューを削除
@@ -1583,12 +1827,8 @@
         return;
       }
     } else {
-      // 棚板：beamの長さから決定したサイズを使用
-      const w = b.widthMm || Math.max(1, b.maxX - b.minX);
-      const d = b.depthMm || Math.max(1, b.maxZ - b.minZ);
-      geo = new THREE.BoxGeometry(w, thickness, d);
-      mesh.geometry = geo;
-      mesh.position.set(centerX, centerY, centerZ);
+      const plan = layoutShelfBox(mesh, j4, thickness);
+      if (!plan) return;
     }
 
     if (window.rackGroup) {

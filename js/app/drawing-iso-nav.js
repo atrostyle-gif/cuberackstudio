@@ -31,6 +31,9 @@
   let previewRaf = 0;
   let previewPending = false;
   let lastPointer = { x: 0, y: 0 };
+  let wheelAcc = 0;
+  let wheelRaf = 0;
+  let zoomIdle = 0;
 
   function $(id) { return document.getElementById(id); }
 
@@ -92,10 +95,23 @@
   }
 
   function applyCapture(image, nextView, overflow, quality) {
-    if (nextView) view = nextView;
+    if (nextView && !canLocal()) view = nextView;
     if (warn) {
       warn.hidden = !overflow;
       warn.textContent = overflow ? "3D枠からはみ出しています（クリッピング）" : "";
+    }
+    if (canLocal() && !printing) {
+      if (preview) preview.style.display = "none";
+      if (typeof window.__CR_setCapture === "function" && image) {
+        window.__CR_setCapture(image, view, overflow);
+      }
+      if (hqWait) {
+        const done = hqWait;
+        hqWait = null;
+        done();
+      }
+      setNavActive();
+      return;
     }
     if (quality === "preview") {
       if (preview && image) {
@@ -230,17 +246,43 @@
     try { hit.releasePointerCapture(ev.pointerId); } catch (e) {}
     if (window.v3DrawingPreview) window.v3DrawingPreview.setInteracting(false);
     persistActiveView(true);
-    scheduleHigh();
+    if (!canLocal()) scheduleHigh();
     ev.preventDefault();
   }
 
-  function onWheel(ev) {
+  function wheelDeltaY(ev) {
+    let d = Number(ev && ev.deltaY) || 0;
+    const mode = ev && ev.deltaMode;
+    if (mode === 1) d *= 16;
+    else if (mode === 2) d *= 120;
+    if (d > 80) d = 80;
+    if (d < -80) d = -80;
+    return d;
+  }
+
+  function flushWheel() {
+    wheelRaf = 0;
+    const d = wheelAcc;
+    wheelAcc = 0;
     if (!pageActive || printing) return;
     ensureView();
     const m = math();
     if (!m || !view) return;
-    applyLocal(m.zoomBy(view, ev.deltaY), true);
-    scheduleHigh();
+    applyLocal(m.zoomBy(view, d), true);
+    if (window.v3DrawingPreview) window.v3DrawingPreview.setInteracting(true);
+    if (zoomIdle) clearTimeout(zoomIdle);
+    zoomIdle = setTimeout(function () {
+      zoomIdle = 0;
+      if (window.v3DrawingPreview) window.v3DrawingPreview.setInteracting(false);
+      persistActiveView(true);
+      if (!canLocal()) scheduleHigh();
+    }, 160);
+  }
+
+  function onWheel(ev) {
+    if (!pageActive || printing) return;
+    wheelAcc += wheelDeltaY(ev);
+    if (!wheelRaf) wheelRaf = requestAnimationFrame(flushWheel);
     ev.preventDefault();
     ev.stopPropagation();
   }

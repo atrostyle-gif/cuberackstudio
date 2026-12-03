@@ -482,9 +482,9 @@
   
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
   <script src="js/config/pricing-config.js"></script>
-  <script src="js/data/parts-catalog.js"></script>
+  <script src="js/data/parts-catalog.js?v=20261203-footw"></script>
   <script src="js/app/order-pricing.js"></script>
-  <script src="js/data/price-loader.js"></script>
+  <script src="js/data/price-loader.js?v=20261203-footw"></script>
 
   <script>
 
@@ -580,7 +580,10 @@ function markUnregistered(tr, unregistered) {
     if (tdUnit && !mark) {
       mark = document.createElement("span");
       mark.className = "unregistered-price";
-      mark.textContent = "未登録";
+      mark.textContent = (tr.dataset.partKey === "levelingFootA" || tr.dataset.partKey === "levelingFootB"
+        || tr.dataset.partKey === "pushrodS" || tr.dataset.partKey === "pushrodL")
+        ? "単価未設定"
+        : "未登録";
       tdUnit.appendChild(mark);
     }
     if (subCell) subCell.textContent = "—";
@@ -590,7 +593,17 @@ function markUnregistered(tr, unregistered) {
   }
 }
 
-function setIncompleteTotals(totalWeight) {
+function applyGrandWeight(totalWeight, weightIncomplete) {
+  if (weightIncomplete) {
+    if (grandWeightDisplay) grandWeightDisplay.textContent = "算出不可（未設定あり）";
+    if (weightTotalCell) weightTotalCell.textContent = "—";
+    return;
+  }
+  if (grandWeightDisplay) grandWeightDisplay.textContent = formatWeight(totalWeight);
+  if (weightTotalCell) weightTotalCell.textContent = (Number(totalWeight) || 0).toLocaleString();
+}
+
+function setIncompleteTotals(totalWeight, weightIncomplete) {
   if (subtotalCell) {
     subtotalCell.textContent = "—";
     subtotalCell.classList.add("is-unavailable");
@@ -603,12 +616,11 @@ function setIncompleteTotals(totalWeight) {
     grandTotalDisplay.textContent = "算出不可";
     grandTotalDisplay.classList.add("is-unavailable");
   }
-  if (grandWeightDisplay) grandWeightDisplay.textContent = formatWeight(totalWeight);
-  if (weightTotalCell) weightTotalCell.textContent = (Number(totalWeight) || 0).toLocaleString();
+  applyGrandWeight(totalWeight, weightIncomplete);
   setPrintEnabled(false);
 }
 
-function setCompleteTotals(subtotal, totalWeight) {
+function setCompleteTotals(subtotal, totalWeight, weightIncomplete) {
   if (subtotalCell) {
     subtotalCell.textContent = subtotal.toLocaleString();
     subtotalCell.classList.remove("is-unavailable");
@@ -621,8 +633,7 @@ function setCompleteTotals(subtotal, totalWeight) {
     grandTotalDisplay.textContent = `${subtotal.toLocaleString()} 円（税込）`;
     grandTotalDisplay.classList.remove("is-unavailable");
   }
-  if (grandWeightDisplay) grandWeightDisplay.textContent = formatWeight(totalWeight);
-  if (weightTotalCell) weightTotalCell.textContent = (Number(totalWeight) || 0).toLocaleString();
+  applyGrandWeight(totalWeight, weightIncomplete);
   setPrintEnabled(true);
 }
 
@@ -631,6 +642,7 @@ function recalcTotals(expectedTotal) {
   let subtotal = 0;
   let totalWeight = 0;
   let incomplete = false;
+  let weightIncomplete = false;
 
   tbody.querySelectorAll("tr").forEach((tr) => {
     const qtyInput  = tr.querySelector(".cell-qty");
@@ -641,7 +653,8 @@ function recalcTotals(expectedTotal) {
     const matSelect = tr.querySelector(".cell-material");
 
     const qty = Number(qtyInput?.value) || 0;
-    const unitWeight = Number(unitWCell?.dataset?.weight) || 0;
+    const weightUnregistered = unitWCell && unitWCell.dataset.weightUnregistered === "1";
+    const unitWeight = weightUnregistered ? 0 : (Number(unitWCell?.dataset?.weight) || 0);
     let unitPrice = Number(unitInput?.value);
     if (!Number.isFinite(unitPrice)) unitPrice = 0;
     let sub = qty * unitPrice;
@@ -689,16 +702,17 @@ function recalcTotals(expectedTotal) {
     const rowWeight = qty * unitWeight;
 
     if (subCell && registered) subCell.textContent = Number(sub).toLocaleString();
-    if (rowWCell) rowWCell.textContent = formatWeight(rowWeight);
+    if (rowWCell) rowWCell.textContent = weightUnregistered ? "未設定" : formatWeight(rowWeight);
 
     if (registered && Number.isFinite(Number(sub))) subtotal += Number(sub);
-    totalWeight += rowWeight;
+    if (weightUnregistered && qty > 0) weightIncomplete = true;
+    if (!weightUnregistered) totalWeight += rowWeight;
   });
 
   if (incomplete) {
-    setIncompleteTotals(totalWeight);
+    setIncompleteTotals(totalWeight, weightIncomplete);
   } else {
-    setCompleteTotals(subtotal, totalWeight);
+    setCompleteTotals(subtotal, totalWeight, weightIncomplete);
   }
 
   // expectedTotal は「互換で残す」だけ（警告ロジックは任意）
@@ -835,7 +849,8 @@ window.getPartInfo = function (partKey, material) {
         // nameが存在する場合はそれを優先（3D側で設定された部材名）、なければgetPartInfoのlabel、それもなければpartKey
         const name = p.name || info?.label || partKey;
         const qty = Number(p.qty) || 0;
-        const unitWeight = Number(info?.unitWeightG) || 0;
+        const weightRegistered = Number.isFinite(Number(info?.unitWeightG));
+        const unitWeight = weightRegistered ? Number(info.unitWeightG) : 0;
         let unitPrice = Number(info?.unitPrice) || 0;
         let unregistered = false;
         const isOrderPart = !!(window.parseOrderPartKey && window.parseOrderPartKey(partKey));
@@ -916,6 +931,11 @@ window.getPartInfo = function (partKey, material) {
             matSelect.appendChild(option);
           });
           tdMat.appendChild(matSelect);
+        } else if (info && info.ironOnly) {
+          const matSpan = document.createElement("span");
+          matSpan.textContent = "IRON";
+          matSpan.style.fontWeight = "bold";
+          tdMat.appendChild(matSpan);
         } else {
           // その他の部材は「IRON」「BS」「SUS」から選択
           matSelect = document.createElement("select");
@@ -931,17 +951,24 @@ window.getPartInfo = function (partKey, material) {
           const currentMat = (typeof window.normalizeMaterial === "function")
             ? window.normalizeMaterial(mat)
             : mat;
+          const allowedMats = (info && Array.isArray(info.materials) && info.materials.length)
+            ? info.materials
+            : null;
           options.forEach((opt) => {
             const isSelectable = typeof window.isMaterialSelectable === "function"
               ? window.isMaterialSelectable(opt)
               : true;
             const isCurrent = opt === currentMat;
+            if (allowedMats && allowedMats.indexOf(opt) < 0 && !isCurrent) return;
             if (!isSelectable && !isCurrent) return;
 
             const option = document.createElement("option");
             option.value = opt;
-            option.textContent = (!isSelectable && isCurrent) ? `${opt}（一時停止）` : opt;
-            option.disabled = !isSelectable;
+            const disallowed = !!(allowedMats && allowedMats.indexOf(opt) < 0);
+            option.textContent = (!isSelectable && isCurrent)
+              ? `${opt}（一時停止）`
+              : (disallowed ? `${opt}（対象外）` : opt);
+            option.disabled = !isSelectable || disallowed;
             if (isCurrent) option.selected = true;
             matSelect.appendChild(option);
           });
@@ -963,8 +990,13 @@ window.getPartInfo = function (partKey, material) {
 
         const tdUnitW = document.createElement("td");
         tdUnitW.className = "cell-unitweight right";
-        tdUnitW.dataset.weight = unitWeight;
-        tdUnitW.textContent = unitWeight.toLocaleString();
+        if (weightRegistered) {
+          tdUnitW.dataset.weight = unitWeight;
+          tdUnitW.textContent = unitWeight.toLocaleString();
+        } else {
+          tdUnitW.dataset.weightUnregistered = "1";
+          tdUnitW.textContent = "未設定";
+        }
 
         const tdRowW = document.createElement("td");
         tdRowW.className = "cell-rowweight right";
@@ -1034,15 +1066,16 @@ window.getPartInfo = function (partKey, material) {
               unitInput.value = Number(newInfo?.unitPrice) || 0;
             }
             
-            // 単重も更新（もし材質によって変わる場合）
-            const newUnitWeight = Number(newInfo?.unitWeightG) || 0;
-            tdUnitW.dataset.weight = newUnitWeight;
-            tdUnitW.textContent = newUnitWeight.toLocaleString();
-            
-            // 行重量を再計算
-            const newQty = Number(qtyInput.value) || 0;
-            const newRowWeight = newUnitWeight * newQty;
-            tdRowW.textContent = formatWeight(newRowWeight);
+            const weightRegistered = Number.isFinite(Number(newInfo?.unitWeightG));
+            if (weightRegistered) {
+              tdUnitW.dataset.weight = Number(newInfo.unitWeightG);
+              delete tdUnitW.dataset.weightUnregistered;
+              tdUnitW.textContent = Number(newInfo.unitWeightG).toLocaleString();
+            } else {
+              delete tdUnitW.dataset.weight;
+              tdUnitW.dataset.weightUnregistered = "1";
+              tdUnitW.textContent = "未設定";
+            }
             
             recalcTotals(data.total);
           });

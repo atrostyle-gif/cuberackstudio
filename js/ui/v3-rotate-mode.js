@@ -4,6 +4,7 @@
 (function () {
   window.isRotateModeOn = false;
   let axisPoleIndex = -1;
+  let structureAxis = false;
 
   function $(id) {
     return document.getElementById(id);
@@ -44,7 +45,9 @@
       if (msg) msg.textContent = "回転軸にするPOLEを選択してください";
       if (actions) actions.classList.add("hidden");
     } else {
-      if (msg) msg.textContent = "CW／CCWで回転方向を選択してください";
+      if (msg) msg.textContent = structureAxis
+        ? "構造物を鉛直軸まわりに90°回転します"
+        : "CW／CCWで回転方向を選択してください";
       if (actions) actions.classList.remove("hidden");
     }
   }
@@ -60,7 +63,21 @@
     }
   }
 
+  function setStructureAxis(on) {
+    structureAxis = !!on;
+    if (structureAxis) {
+      if (axisPoleIndex >= 0) setPoleHighlight(axisPoleIndex, false);
+      axisPoleIndex = -1;
+      setStatus("dir");
+    }
+  }
+
   function rotateBy(deg) {
+    if (structureAxis || (window.v3Structures && window.v3Structures.hasSelection && window.v3Structures.hasSelection())) {
+      structureAxis = true;
+      setStatus("dir");
+      return !!(window.v3Structures && window.v3Structures.rotateBy(deg));
+    }
     if (axisPoleIndex < 0) {
       setStatus("axis");
       return false;
@@ -77,11 +94,13 @@
     if (prev && !next) {
       setPoleHighlight(axisPoleIndex, false);
       axisPoleIndex = -1;
+      structureAxis = false;
       const el = statusEl();
       if (el) el.classList.add("hidden");
     }
     if (!prev && next) {
       axisPoleIndex = -1;
+      structureAxis = !!(window.v3Structures && window.v3Structures.hasSelection && window.v3Structures.hasSelection());
       try { if (window.isBoardModeOn) window.setBoardMode?.(false); } catch (e) {}
       try { if (window.isConnectModeOn) window.setConnectMode?.(false); } catch (e) {}
       try { if (window.isMoveModeOn) window.setMoveMode?.(false); } catch (e) {}
@@ -92,7 +111,7 @@
       try { window.hideLegPreview?.(); } catch (e) {}
       try { window.hideBoardPreview?.(); } catch (e) {}
       try { window.clearBoardSelection?.(); } catch (e) {}
-      setStatus("axis");
+      setStatus(structureAxis ? "dir" : "axis");
     }
     try { window.v3CadToolbar?.syncActive?.(); } catch (e) {}
   };
@@ -129,8 +148,18 @@
     ev.preventDefault();
     ev.stopPropagation();
     const hit = window.v3CadOps && window.v3CadOps.pickAt(ev.clientX, ev.clientY);
+    if (hit && hit.kind === "structure") {
+      if (window.v3Structures && typeof window.v3Structures.select === "function") {
+        window.v3Structures.select(hit.id);
+      }
+      setStructureAxis(true);
+      return;
+    }
     const idx = poleIndexFromHit(hit);
-    if (idx >= 0) setAxis(idx);
+    if (idx >= 0) {
+      structureAxis = false;
+      setAxis(idx);
+    }
   }
 
   function onClick(ev) {
@@ -185,7 +214,9 @@
   bindStatus();
   window.v3RotateMode = {
     setAxis,
+    setStructureAxis,
     rotateBy,
     getAxis() { return axisPoleIndex; },
+    hasStructureAxis() { return !!structureAxis; },
   };
 })();

@@ -66,8 +66,8 @@ ok("印刷はSTAFF終了で在庫を消す",
 ok("列幅を固定", indexSrc.indexOf("table-layout:fixed") >= 0 && indexSrc.indexOf(".v3-est-table .col-stock") >= 0);
 ok("iPad幅でも列を縮める", indexSrc.indexOf("@media (max-width: 820px)") >= 0);
 ok("キャッシュ est1",
-  indexSrc.indexOf("v3-estimate-panel.js?v=20261028-est1") >= 0 &&
-  indexSrc.indexOf("estimate.js?v=20261028-est1") >= 0);
+  indexSrc.indexOf("v3-estimate-panel.js?v=20261202-rod2") >= 0 &&
+  indexSrc.indexOf("estimate.js?v=20261203-v320") >= 0);
 
 console.log("");
 console.log("passed=" + passed + " failed=" + failed.length);

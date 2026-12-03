@@ -313,7 +313,7 @@ const src = fs.readFileSync(path.join(root, "js/ui/v3-multi-select.js"), "utf8")
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const mainSrc = fs.readFileSync(path.join(root, "main.js"), "utf8");
 
-ok("キャッシュ更新", indexSrc.indexOf("v3-multi-select.js?v=20261027-msdel1") >= 0 && indexSrc.indexOf("main.js?v=20261028-sku1") >= 0);
+ok("キャッシュ更新", indexSrc.indexOf("v3-multi-select.js?v=20261202-fix2") >= 0 && indexSrc.indexOf("main.js?v=20261203-v320") >= 0);
 ok("Ctrl 押しっぱなしでも Delete する", src.indexOf("if (ev.ctrlKey || ev.metaKey || ev.altKey) return;") < 0);
 ok("メッシュ参照で Beam/Pole を消す", src.indexOf("meshesOfKind") >= 0 && src.indexOf("deleteConnectorByMesh") >= 0);
 ok("履歴は withSingleHistory", src.indexOf('withSingleHistory("multi delete"') >= 0);
@@ -617,6 +617,29 @@ const connSrc = fs.readFileSync(path.join(root, "js/parts/connectors.js"), "utf8
 const jointsSrc = fs.readFileSync(path.join(root, "js/parts/joints.js"), "utf8");
 ok("deleteConnectorByMesh が pool から外す", connSrc.indexOf("disposeBeamMesh(beam)") >= 0 && connSrc.indexOf("disposePoleMesh(pole)") >= 0);
 ok("deleteJoint が pool から外す", jointsSrc.indexOf("disposeSharedSafe(jointMeshes[index])") >= 0);
+
+const origPickAt = windowObj.v3CadOps.pickAt;
+const stPicks = [];
+windowObj.v3CadOps.pickAt = function (x, y) {
+  if (x === 60) return { kind: "structure", index: 0, id: "st-1", mesh: fakeMesh("structure") };
+  return origPickAt(x, y);
+};
+windowObj.v3Structures = {
+  onPick: function (hit) { stPicks.push(hit && hit.id); return true; },
+  select: function (id) { if (!id) stPicks.push("cleared"); },
+};
+beams.splice(0, beams.length, { mesh: fakeMesh("beam") }, { mesh: fakeMesh("beam") });
+dispatch(canvas, "pointerdown", { clientX: 10, clientY: 10 });
+ok("構造物テスト前に部材を選択", api.get().length === 1 && api.get()[0].kind === "beam");
+dispatch(canvas, "pointerdown", { clientX: 60, clientY: 10 });
+ok("構造物クリックは onPick へ", stPicks.indexOf("st-1") >= 0, stPicks.join(","));
+ok("構造物クリックで部材選択は空", api.get().length === 0);
+stPicks.length = 0;
+dispatch(canvas, "pointerdown", { clientX: 10, clientY: 10 });
+ok("部材クリックで構造物を解除", stPicks.indexOf("cleared") >= 0 && api.get().length === 1 && api.get()[0].kind === "beam");
+stPicks.length = 0;
+dispatch(canvas, "pointerdown", { clientX: 99, clientY: 10 });
+ok("空白クリックでも構造物を解除", stPicks.indexOf("cleared") >= 0 && api.get().length === 0);
 
 console.log("");
 console.log("passed=" + passed + " failed=" + failed.length);

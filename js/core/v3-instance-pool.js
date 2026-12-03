@@ -25,6 +25,7 @@
 
   const pool = {
     enabled: true,
+    productPreviewApplied: false,
     dirty: function () { _dirty = true; },
     isHandle: function (obj) { return !!(obj && obj.userData && obj.userData.v3Instanced); },
   };
@@ -275,7 +276,13 @@
   }
 
   function colorFromHandle(handle) {
-    const measHl = handle && handle.userData && handle.userData._v3MeasHL;
+    const ud = handle && handle.userData;
+    const legSelHl = ud && ud._v3LegSelHL;
+    if (typeof legSelHl === "number") {
+      _color.setHex(legSelHl);
+      return _color;
+    }
+    const measHl = ud && ud._v3MeasHL;
     if (typeof measHl === "number") {
       _color.setHex(measHl);
       return _color;
@@ -602,6 +609,30 @@
     return "0x" + color.getHex().toString(16).padStart(6, "0");
   }
 
+  function composeInstance(handle, pose) {
+    if (!handle || !handle.userData || !pose) return false;
+    const key = handle.userData.v3PoolKey;
+    const slot = handle.userData.v3Slot;
+    const p = key ? _pools[key] : null;
+    if (!p || !p.mesh || typeof slot !== "number" || slot < 0) return false;
+    _tmpPos.set(Number(pose.x) || 0, Number(pose.y) || 0, Number(pose.z) || 0);
+    _tmpQuat.set(
+      Number(pose.qx) || 0,
+      Number(pose.qy) || 0,
+      Number(pose.qz) || 0,
+      pose.qw == null ? 1 : Number(pose.qw)
+    );
+    _tmpScl.set(
+      pose.sx == null ? 1 : Number(pose.sx),
+      pose.sy == null ? 1 : Number(pose.sy),
+      pose.sz == null ? 1 : Number(pose.sz)
+    );
+    _mtx.compose(_tmpPos, _tmpQuat, _tmpScl);
+    p.mesh.setMatrixAt(slot, _mtx);
+    p.mesh.instanceMatrix.needsUpdate = true;
+    return true;
+  }
+
   function inspectHandle(handle) {
     if (!handle) return { ok: false, reason: "no-handle" };
     const ud = handle.userData || {};
@@ -664,7 +695,8 @@
   }
 
   function exportSnapshot() {
-    sync(true);
+    if (typeof pool.sync === "function") pool.sync(true);
+    else sync(true);
     const groups = [];
     const arr16 = [];
     Object.keys(_pools).forEach(function (key) {
@@ -675,7 +707,7 @@
       const colors = new Array(n * 3);
       for (let i = 0; i < n; i++) {
         p.mesh.getMatrixAt(i, _mtx);
-        if (p.kind === "beam" || p.kind === "pole") {
+        if (!pool.productPreviewApplied && (p.kind === "beam" || p.kind === "pole")) {
           _mtx.decompose(_tmpPos, _tmpQuat, _tmpScl);
           _tmpScl.x *= PRODUCT_PREVIEW_SCALE;
           _tmpScl.z *= PRODUCT_PREVIEW_SCALE;
@@ -730,6 +762,7 @@
   pool.isDirty = function () { return _dirty; };
   pool.isSelectedJointHandle = isSelectedJointHandle;
   pool.inspectHandle = inspectHandle;
+  pool.composeInstance = composeInstance;
 
   function boot() {
     wrapRaycaster();

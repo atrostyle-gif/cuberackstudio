@@ -103,6 +103,21 @@
     (window.panels || []).forEach(function (p) {
       if (p && Array.isArray(p.j4) && p.j4.some(function (i) { return set.has(i); })) setEmissive(p.mesh, 0xf97316);
     });
+    if (window.v3Pushrod && typeof window.v3Pushrod.groupsForJoints === "function") {
+      const rods = window.v3Pushrod.groupsForJoints(set) || [];
+      rods.forEach(function (g) { setEmissive(g, 0xf97316); });
+    }
+  }
+
+  function jointIndexFromPick(pick) {
+    if (!pick) return -1;
+    if ((pick.kind === "joint" || pick.kind === "pushrod") && Number.isFinite(pick.index)) return pick.index;
+    if ((pick.kind === "beam" || pick.kind === "pole") && pick.data) {
+      if (Number.isFinite(pick.data.a)) return pick.data.a;
+      if (Number.isFinite(pick.data.b)) return pick.data.b;
+    }
+    if (pick.kind === "leg" && pick.data && Number.isFinite(pick.data.jointIndex)) return pick.data.jointIndex;
+    return -1;
   }
 
   function confirmAndDelete(jointIndex) {
@@ -132,12 +147,38 @@
     if (ev.button != null && ev.button !== 0) return;
     const canvas = window.renderer && window.renderer.domElement;
     if (!canvas || !canvas.contains(ev.target)) return;
-    const pick = window.v3CadOps && window.v3CadOps.pickAt(ev.clientX, ev.clientY);
-    if (!pick || pick.kind !== "joint") return;
+    const pick = window.v3CadOps && window.v3CadOps.pickAt(ev.clientX, ev.clientY, { includeLeg: true });
+    if (pick && pick.kind === "structure") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      try { window.__crDelRestoreHighlight?.(); } catch (e) {}
+      window.v3Structures?.remove?.(pick.id);
+      return;
+    }
+    if (pick && (pick.kind === "shelf" || pick.kind === "panel")) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      const kind = pick.kind === "shelf" ? "shelf" : "panel";
+      if (window.v3CadOps && typeof window.v3CadOps.withSingleHistory === "function") {
+        window.v3CadOps.withSingleHistory("delete " + kind, function () {
+          window.deleteBoard?.(kind, pick.index);
+        });
+      } else {
+        window.deleteBoard?.(kind, pick.index);
+        window.saveHistory?.("delete " + kind);
+      }
+      window.requestEstimateRender?.("delete " + kind);
+      try { window.__crDelRestoreHighlight?.(); } catch (e2) {}
+      return;
+    }
+    const jidx = jointIndexFromPick(pick);
+    if (!(jidx >= 0)) return;
     ev.preventDefault();
     ev.stopPropagation();
     if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
-    confirmAndDelete(pick.index);
+    confirmAndDelete(jidx);
   }
 
   window.addEventListener("pointerdown", onPointerDown, true);
@@ -160,5 +201,6 @@
     counts: counts,
     confirmAndDelete: confirmAndDelete,
     clearHighlight: clearHighlight,
+    jointIndexFromPick: jointIndexFromPick,
   };
 })();

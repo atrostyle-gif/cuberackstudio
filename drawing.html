@@ -119,8 +119,26 @@
       justify-content:center;
     }
     #draw-fit{
+      position:relative;
       overflow:hidden;
       flex:0 0 auto;
+    }
+    #draw-data-gate{
+      position:absolute;
+      inset:0;
+      z-index:40;
+      display:none;
+      pointer-events:none;
+      align-items:center;
+      justify-content:center;
+      padding:28px;
+      text-align:center;
+      font:16px/1.55 system-ui,"Segoe UI","Hiragino Sans",sans-serif;
+      color:#e2e8f0;
+    }
+    #draw-data-gate.is-on{
+      display:flex;
+      pointer-events:auto;
     }
     #draw-stage{
       position:relative;
@@ -226,6 +244,18 @@
       height:100%;
       pointer-events:none;
       display:block;
+      z-index:0;
+      background:transparent;
+    }
+    .draw-ortho-dims{
+      position:absolute;
+      inset:0;
+      width:100%;
+      height:100%;
+      pointer-events:none;
+      display:block;
+      z-index:1;
+      background:transparent;
     }
     .draw-ortho-hit{
       position:absolute;
@@ -237,7 +267,7 @@
       cursor:grab;
       touch-action:none;
       user-select:none;
-      z-index:1;
+      z-index:2;
     }
     .draw-ortho-nav{
       position:absolute;
@@ -303,6 +333,7 @@
       display:none;
       background:#fff;
       box-shadow:0 12px 40px rgba(0,0,0,.35);
+      pointer-events:none;
     }
     .draw-page.is-current{ display:block; }
     #cv{
@@ -560,15 +591,16 @@
   <script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
   <script src="./js/app/dimension-utils.js?v=20261028-sku1"></script>
   <script src="./js/app/drawing-view.js?v=20261023-dw21"></script>
-  <script src="./js/app/drawing-math.js?v=20261027-m109"></script>
+  <script src="./js/app/drawing-math.js?v=20261203-v320"></script>
   <script src="./js/app/drawing-page-store.js?v=20261023-dw21"></script>
   <script src="./js/app/drawing-dim-style.js?v=20261023-dw21"></script>
-  <script src="./js/app/drawing-sheet.js?v=20261028-sku1"></script>
-  <script src="./js/app/drawing-preview.js?v=20261023-dw21"></script>
-  <script src="./js/app/drawing-iso-nav.js?v=20261023-dw21"></script>
-  <script src="./js/app/drawing-ortho-nav.js?v=20261023-dw21"></script>
+  <script src="./js/app/drawing-sheet.js?v=20261203-v320"></script>
+  <script src="./js/app/drawing-preview.js?v=20261203-v320"></script>
+  <script src="./js/app/drawing-iso-nav.js?v=20261203-v320"></script>
+  <script src="./js/app/drawing-ortho-nav.js?v=20261203-v320"></script>
   <script src="./js/app/drawing-dim-inspector.js?v=20261023-dw21"></script>
   <script src="./js/app/drawing-pages-ui.js?v=20261023-dw21"></script>
-  <script src="./js/app/drawing.js?v=20261028-sku1"></script>
+  <script src="./js/app/drawing-handoff.js?v=20261203-v320"></script>
+  <script src="./js/app/drawing.js?v=20261203-v320"></script>
 </body>
 </html>

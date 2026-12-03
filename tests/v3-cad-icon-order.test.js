@@ -51,7 +51,7 @@ ok("保存後に復元", store.load().cadIcons.order[0] === "settings" && store.
 ok("reset でCAD順も初期化", store.reset().cadIcons.order.join(",") === store.DEFAULT_CAD_ICONS.join(","));
 
 ok("CADはグループを維持して並べる", cadSrc.indexOf("applyCadOrder") >= 0 && cadSrc.indexOf(".v3-cad-group") >= 0);
-ok("CADドラッグは本体だけ", cadSrc.indexOf('closest("[data-v3-cad-cmd]")') >= 0 && cadSrc.indexOf("body.contains(unit)") >= 0);
+ok("CADドラッグは本体だけ", cadSrc.indexOf('closest("[data-v3-cad-cmd]")') >= 0 && (cadSrc.indexOf("body.contains(unit)") >= 0 || cadSrc.indexOf("body.contains(unitBtn)") >= 0));
 ok("狭いバーの外側でも最後の挿入位置を使う", cadSrc.indexOf("lastInsideX") >= 0 && cadSrc.indexOf("pointNearCadToolbar") >= 0);
 ok("グリップは並び替え対象外", cadSrc.indexOf('.v3-tb-grip') >= 0 && cadSrc.indexOf("v3-cad-group-head") >= 0);
 ok("ツールバー間移動をしない", cadSrc.indexOf("v3-north-sort") < 0 && northSrc.indexOf("v3-cad-body") < 0);
@@ -63,7 +63,7 @@ ok("uiLayout に保存", cadSrc.indexOf("cadIcons") >= 0 && cadSrc.indexOf("patc
 ok("レイアウト初期化で戻す", workspaceSrc.indexOf("applyCadIcons") >= 0 && cadSrc.indexOf("v3-layout-reset") >= 0);
 ok("ドッキング処理を残す", workspaceSrc.indexOf("bindToolbarDrag") >= 0 && indexSrc.indexOf("v3-tb-grip") >= 0);
 ok("ヘッダー並び替えを残す", northSrc.indexOf("bindHeaderReorder") >= 0);
-ok("キャッシュバンプ", indexSrc.indexOf("v3-cad-toolbar.js?v=20261027-pub3") >= 0 && indexSrc.indexOf("v3-layout-store.js?v=20261027-pub1") >= 0);
+ok("キャッシュバンプ", indexSrc.indexOf("v3-cad-toolbar.js?v=20261203-v320") >= 0 && indexSrc.indexOf("v3-layout-store.js?v=20261202-st1") >= 0);
 ok("pointercancel では並びを破棄しない", /pointercancel[\s\S]{0,280}endCadDrag\(ev, false\)/.test(cadSrc));
 
 console.log("");

@@ -30,6 +30,8 @@
   let ticking = false;
   let fromModeOff = false;
   let pending = null;
+  let external = null;
+  let extStart = null;
   const CLICK_PX = 8;
 
   function T() { return window.THREE; }
@@ -45,11 +47,21 @@
     return Math.abs(s - v) <= MAGNET ? s : v;
   }
 
+  function displayJoint(index) {
+    const draw = window.v3ProductDraw;
+    if (draw && typeof draw.isEnabled === "function" && draw.isEnabled() && typeof draw.displayJoint === "function") {
+      const w = draw.displayJoint(index);
+      if (w) return w;
+    }
+    const j = joints()[index];
+    if (!j) return null;
+    return { x: j.x, y: j.y, z: j.z };
+  }
+
   function centroid(list) {
-    const js = joints();
     let x = 0, y = 0, z = 0, n = 0;
     for (let i = 0; i < list.length; i++) {
-      const j = js[list[i]];
+      const j = displayJoint(list[i]);
       if (!j) continue;
       x += j.x; y += j.y; z += j.z; n++;
     }
@@ -195,13 +207,17 @@
   }
 
   function anchorPos() {
-    const j = joints()[anchorIndex];
+    if (external && typeof external.getPos === "function") {
+      const p = external.getPos();
+      if (p) return { x: p.x, y: p.y, z: p.z };
+    }
+    const j = displayJoint(anchorIndex);
     if (j) return { x: j.x, y: j.y, z: j.z };
     return centroid(indices);
   }
 
   function place() {
-    if (!group || !indices.length) return;
+    if (!group || (!indices.length && !external)) return;
     const c = anchorPos();
     if (!c) return;
     group.position.set(c.x, c.y, c.z);
@@ -309,6 +325,24 @@
   }
 
   function applyFromStart(dx, dy, dz, axis, useSnap) {
+    if (external && typeof external.apply === "function") {
+      const moveX = !axis || axis === "x" || axis === "xz" || axis === "xyz";
+      const moveY = !axis || axis === "y" || axis === "xyz";
+      const moveZ = !axis || axis === "z" || axis === "xz" || axis === "xyz";
+      const base = extStart || { x: 0, y: 0, z: 0 };
+      const next = {
+        x: moveX ? base.x + dx : base.x,
+        y: moveY ? base.y + dy : base.y,
+        z: moveZ ? base.z + dz : base.z,
+      };
+      const cur = external.getPos ? external.getPos() : base;
+      const cx = cur && Number.isFinite(cur.x) ? cur.x : 0;
+      const cy = cur && Number.isFinite(cur.y) ? cur.y : 0;
+      const cz = cur && Number.isFinite(cur.z) ? cur.z : 0;
+      external.apply(next.x - cx, next.y - cy, next.z - cz);
+      place();
+      return;
+    }
     const js = joints();
     const meshes = window.jointMeshes || [];
     const moveX = !axis || axis === "x" || axis === "xz" || axis === "xyz";
@@ -352,6 +386,12 @@
   }
 
   function restoreStarts() {
+    if (external && typeof external.apply === "function" && extStart) {
+      const cur = external.getPos ? external.getPos() : { x: 0, y: 0, z: 0 };
+      external.apply(extStart.x - (cur.x || 0), extStart.y - (cur.y || 0), extStart.z - (cur.z || 0));
+      place();
+      return;
+    }
     const js = joints();
     const meshes = window.jointMeshes || [];
     for (let i = 0; i < indices.length; i++) {
@@ -398,7 +438,7 @@
   }
 
   function beginDrag(axis, ev, point) {
-    if (!indices.length || !group) return;
+    if ((!indices.length && !external) || !group) return;
     const THREE = T();
     dragging = true;
     dragAxis = axis;
@@ -408,6 +448,12 @@
       const j = joints()[idx];
       return j ? { x: j.x, y: j.y, z: j.z } : { x: 0, y: 0, z: 0 };
     });
+    if (external && typeof external.getPos === "function") {
+      const p = external.getPos() || { x: 0, y: 0, z: 0 };
+      extStart = { x: p.x, y: p.y, z: p.z };
+    } else {
+      extStart = null;
+    }
     const origin = group.position.clone();
     dragPlane = makeDragPlane(axis, origin);
     startHit = point ? point.clone() : hitPlane(ev, dragPlane);
@@ -481,8 +527,9 @@
     setHighlight(hover);
     try { window.v3MoveGap?.onDragEnd?.(); window.v3MoveGap?.setYHint?.(false); } catch (e2) {}
     if (moved) {
-      if (window.callIfExists) window.callIfExists("saveHistory", "move cluster");
-      else if (typeof window.saveHistory === "function") window.saveHistory("move cluster");
+      const reason = external ? "move structure" : "move cluster";
+      if (window.callIfExists) window.callIfExists("saveHistory", reason);
+      else if (typeof window.saveHistory === "function") window.saveHistory(reason);
       if (typeof window.requestEstimateRender === "function") window.requestEstimateRender("after move cluster");
       if (typeof window.applyColorChartToAllConnectors === "function") window.applyColorChartToAllConnectors();
     }
@@ -513,6 +560,8 @@
     starts = [];
     anchorIndex = -1;
     hover = null;
+    external = null;
+    extStart = null;
     try { window.v3MoveGap?.clear?.(); } catch (e) {}
   }
 
@@ -521,10 +570,16 @@
       const j = joints()[idx];
       return j ? { x: j.x, y: j.y, z: j.z } : { x: 0, y: 0, z: 0 };
     });
+    if (external && typeof external.getPos === "function") {
+      const p = external.getPos() || { x: 0, y: 0, z: 0 };
+      extStart = { x: p.x, y: p.y, z: p.z };
+    }
   }
 
   function selectJoint(jointIndex) {
     if (!window.isMoveModeOn) return false;
+    external = null;
+    extStart = null;
     if (typeof jointIndex !== "number" || jointIndex < 0 || !joints()[jointIndex]) return false;
     const cluster = clusterOf(jointIndex);
     if (wl() && typeof wl().canEditIndexes === "function" && !wl().canEditIndexes(cluster)) {
@@ -647,8 +702,29 @@
   hookMode();
   window.addEventListener("load", hookMode);
 
+  function selectExternal(spec) {
+    if (!window.isMoveModeOn || !spec) return false;
+    indices = [];
+    starts = [];
+    anchorIndex = -1;
+    external = spec;
+    extStart = null;
+    if (!group) build();
+    place();
+    return true;
+  }
+
+  function clearExternal() {
+    if (!external) return;
+    external = null;
+    extStart = null;
+    if (!indices.length) hide();
+  }
+
   window.v3MoveGizmo = {
     selectJoint: selectJoint,
+    selectExternal: selectExternal,
+    clearExternal: clearExternal,
     isDragging: function () { return dragging; },
     getIndices: function () { return indices.slice(); },
     getAnchorIndex: function () { return anchorIndex; },
@@ -656,13 +732,13 @@
     cancelDrag: cancelDrag,
     place: place,
     applyDelta: function (axis, dx, dy, dz, useSnap) {
-      if (!indices.length) return false;
+      if (!indices.length && !external) return false;
       captureStarts();
       applyFromStart(dx || 0, dy || 0, dz || 0, axis, useSnap !== false);
       return true;
     },
     applyExact: function (axis, dx, dy, dz) {
-      if (!indices.length) return false;
+      if (!indices.length && !external) return false;
       captureStarts();
       applyFromStart(dx || 0, dy || 0, dz || 0, axis, false);
       place();

@@ -25,8 +25,10 @@
   let modeOn = false;
   let pickA = null;
   let pickB = null;
-  let kind = "芯々";
+  let kind = "外々";
   let userAxes = { X: true, Y: true, Z: true };
+  let allowedUserAxes = null;
+  let lastAllowedKey = "";
   let drafts = [];
   let saved = [];
   let globalVisible = true;
@@ -60,6 +62,23 @@
     return 9.1;
   }
   function connR() { return Number(window.connectorRadius) || 6.5; }
+  function productDrawOn() {
+    return !!(window.v3ProductDraw && typeof window.v3ProductDraw.isEnabled === "function" && window.v3ProductDraw.isEnabled());
+  }
+  function displayJoint(index) {
+    if (productDrawOn() && window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function") {
+      const w = window.v3ProductDraw.displayJoint(index);
+      if (w) return w;
+    }
+    const j = joints()[index];
+    if (!j) return null;
+    return { x: j.x, y: j.y, z: j.z };
+  }
+  function displayVec(index, fallback) {
+    const w = displayJoint(index);
+    if (!w) return fallback;
+    return vec(w.x, w.y, w.z);
+  }
 
   function nid(prefix) {
     seq += 1;
@@ -106,6 +125,9 @@
     const js = joints();
     const j = js[jointIndex];
     if (!j) return false;
+    if (window.v3Pushrod && typeof window.v3Pushrod.typeOf === "function" && window.v3Pushrod.typeOf(j)) {
+      return false;
+    }
     const poles = window.poles || [];
     const eps = 1e-3;
     for (let i = 0; i < poles.length; i++) {
@@ -172,7 +194,7 @@
         index: idx,
         id: j.id || ref.id || null,
         rackId: j.rackId || null,
-        point: vec(j.x, j.y, j.z),
+        point: displayVec(idx, vec(j.x, j.y, j.z)),
         data: j,
       };
     }
@@ -185,11 +207,13 @@
       const ja = joints()[item.a];
       const jb = joints()[item.b];
       if (!ja || !jb) return null;
+      const wa = displayJoint(item.a) || ja;
+      const wb = displayJoint(item.b) || jb;
       const t = Math.max(0, Math.min(1, Number(ref.t)));
       const pt = vec(
-        ja.x + (jb.x - ja.x) * t,
-        ja.y + (jb.y - ja.y) * t,
-        ja.z + (jb.z - ja.z) * t
+        wa.x + (wb.x - wa.x) * t,
+        wa.y + (wb.y - wa.y) * t,
+        wa.z + (wb.z - wa.z) * t
       );
       const rackId = ja.rackId || jb.rackId || null;
       return {
@@ -200,8 +224,8 @@
         point: pt,
         t: t,
         data: item,
-        a: ja,
-        b: jb,
+        a: vec(wa.x, wa.y, wa.z),
+        b: vec(wb.x, wb.y, wb.z),
       };
     }
     if (ref.kind === "leg") {
@@ -216,22 +240,94 @@
         ? window.resolveLegJointIndex(item)
         : (typeof item.jointIndex === "number" ? item.jointIndex : -1);
       const j = joints()[jidx];
+      let bounds = b;
+      let point = vec(b.cx, b.cy, b.cz);
+      const w = displayJoint(jidx);
+      if (productDrawOn() && w && !w.cad) {
+        const contact = (window.v3LevelingFoot && typeof window.v3LevelingFoot.contactFromJbCenterMm === "function")
+          ? window.v3LevelingFoot.contactFromJbCenterMm(item)
+          : (typeof window.getFloorToBottomJbCenterMm === "function" ? Number(window.getFloorToBottomJbCenterMm()) : 22);
+        const floor = w.y - contact;
+        const top = w.y - jointYHalf();
+        const r = Number(window.LEG_BASE_R) || 12.5;
+        bounds = {
+          minX: w.x - r, maxX: w.x + r,
+          minY: floor, maxY: top,
+          minZ: w.z - r, maxZ: w.z + r,
+          cx: w.x, cy: (floor + top) / 2, cz: w.z,
+        };
+        point = vec(bounds.cx, bounds.cy, bounds.cz);
+      }
       return {
         kind: "leg",
         index: idx,
         id: item.id || ref.id || null,
         rackId: (j && j.rackId) || null,
-        point: vec(b.cx, b.cy, b.cz),
+        point: point,
         data: item,
-        bounds: b,
+        bounds: bounds,
         jointIndex: jidx,
+      };
+    }
+    if (ref.kind === "pushrod") {
+      let idx = -1;
+      if (ref.id) {
+        const js = joints();
+        for (let i = 0; i < js.length; i++) {
+          if (js[i] && js[i].id === ref.id) { idx = i; break; }
+        }
+      }
+      if (idx < 0 && Number.isFinite(ref.index)) idx = ref.index;
+      const j = joints()[idx];
+      if (!j) return null;
+      const t = pushrodTypeOfJoint(j);
+      if (!t) return null;
+      const geom = (window.v3Pushrod && typeof window.v3Pushrod.geomOf === "function")
+        ? window.v3Pushrod.geomOf(idx, t)
+        : null;
+      const w = displayJoint(idx) || { x: j.x, y: j.y, z: j.z };
+      const padMin = geom && Number.isFinite(geom.padMinY) ? geom.padMinY : (Number(w.y) || 0);
+      const padMax = geom && Number.isFinite(geom.padMaxY) ? geom.padMaxY : padMin;
+      return {
+        kind: "pushrod",
+        index: idx,
+        id: j.id || ref.id || null,
+        rackId: j.rackId || null,
+        point: vec(w.x, padMin, w.z),
+        data: j,
+        pushrodType: t,
+        padMinY: padMin,
+        padMaxY: padMax,
+        geom: geom,
       };
     }
     return null;
   }
 
+  function pushrodTypeOfJoint(joint) {
+    if (!joint || !window.v3Pushrod || typeof window.v3Pushrod.typeOf !== "function") return null;
+    return window.v3Pushrod.typeOf(joint);
+  }
+
+  function pushrodLabel(type) {
+    if (window.v3Pushrod && typeof window.v3Pushrod.labelOf === "function") {
+      const lab = window.v3Pushrod.labelOf(type);
+      if (lab) return lab;
+    }
+    return type ? ("Pushrod " + type) : "Pushrod";
+  }
+
   function captureRef(hit) {
-    if (!hit || (hit.kind !== "joint" && hit.kind !== "beam" && hit.kind !== "pole" && hit.kind !== "leg")) return null;
+    if (!hit || (hit.kind !== "joint" && hit.kind !== "beam" && hit.kind !== "pole" && hit.kind !== "leg" && hit.kind !== "pushrod")) return null;
+    if (hit.kind === "pushrod" || hit.fromPushrod) {
+      const j = joints()[hit.index];
+      if (!j) return null;
+      const t = pushrodTypeOfJoint(j);
+      if (!t) {
+        return { kind: "joint", index: hit.index, id: j.id || null };
+      }
+      return { kind: "pushrod", index: hit.index, id: j.id || null, pushrodType: t };
+    }
     if (hit.kind === "joint") {
       const j = joints()[hit.index];
       if (!j) return null;
@@ -247,12 +343,14 @@
     const ja = joints()[item.a];
     const jb = joints()[item.b];
     if (!ja || !jb) return null;
-    const p = hit.point || vec((ja.x + jb.x) / 2, (ja.y + jb.y) / 2, (ja.z + jb.z) / 2);
-    const abx = jb.x - ja.x, aby = jb.y - ja.y, abz = jb.z - ja.z;
+    const wa = displayJoint(item.a) || ja;
+    const wb = displayJoint(item.b) || jb;
+    const p = hit.point || vec((wa.x + wb.x) / 2, (wa.y + wb.y) / 2, (wa.z + wb.z) / 2);
+    const abx = wb.x - wa.x, aby = wb.y - wa.y, abz = wb.z - wa.z;
     const len2 = abx * abx + aby * aby + abz * abz;
     let t = 0.5;
     if (len2 > 1e-8) {
-      t = ((p.x - ja.x) * abx + (p.y - ja.y) * aby + (p.z - ja.z) * abz) / len2;
+      t = ((p.x - wa.x) * abx + (p.y - wa.y) * aby + (p.z - wa.z) * abz) / len2;
       t = Math.max(0, Math.min(1, t));
     }
     return { kind: hit.kind, index: hit.index, id: item.id || null, t: t };
@@ -269,9 +367,10 @@
     return null;
   }
 
-  function memberTitle(kindName, hasCap) {
+  function memberTitle(kindName, hasCap, pushrodType) {
     if (kindName === "leg") return "LEG";
     if (kindName === "joint") return hasCap ? "JB+TopCap" : "JB";
+    if (kindName === "pushrod") return pushrodLabel(pushrodType);
     if (kindName === "beam") return "Beam";
     if (kindName === "pole") return "Pole";
     return kindName || "部材";
@@ -279,9 +378,12 @@
 
   function describeExtent(live, threeAxis, side) {
     const hasCap = !!(live && live.kind === "joint" && threeAxis === "y" && side === "max" && jointHasTopCap(live.index));
-    const member = memberTitle(live && live.kind, hasCap);
+    const member = memberTitle(live && live.kind, hasCap, live && live.pushrodType);
     if (live && live.kind === "leg" && threeAxis === "y") {
       return { member: member, plane: side === "min" ? "最下端（床接地面）" : "上端（JB接合側）" };
+    }
+    if (live && live.kind === "pushrod" && threeAxis === "y") {
+      return { member: member, plane: "パッド上端" };
     }
     if (live && live.kind === "joint" && threeAxis === "y") {
       if (side === "max") return { member: member, plane: hasCap ? "最上面" : "外形上端" };
@@ -295,7 +397,7 @@
     return { member: memberTitle(live && live.kind, false), plane: "中心" };
   }
 
-  function partExtent(live, threeAxis) {
+  function cadPartExtent(live, threeAxis) {
     if (!live) return { ok: false, reason: "参照部材がありません" };
     if (live.kind === "leg") {
       const b = live.bounds || (live.data && legBoundsOf(live.data));
@@ -305,9 +407,23 @@
       if (threeAxis === "z") return { ok: true, min: b.minZ, max: b.maxZ, center: b.cz };
       return { ok: false, reason: "軸が不正です" };
     }
+    if (live.kind === "pushrod") {
+      if (threeAxis !== "y") return { ok: false, reason: "Pushrodの寸法はパッド上端の高さ方向のみ対応します" };
+      const padMin = Number.isFinite(live.padMinY) ? live.padMinY : comp(live.point, "y");
+      const padMax = Number.isFinite(live.padMaxY) ? live.padMaxY : padMin;
+      return {
+        ok: true,
+        min: padMin,
+        max: padMin,
+        padMin: padMin,
+        padMax: padMax,
+        ranging: true,
+        center: (padMin + padMax) / 2,
+      };
+    }
     if (live.kind === "joint") {
       const c = comp(live.point, threeAxis);
-      const r = threeAxis === "y" ? jointYHalf() : jointR();
+      const r = threeAxis === "y" ? jointYHalf() : (productDrawOn() ? 18.3 / 2 : jointR());
       let min = c - r;
       let max = c + r;
       if (threeAxis === "y" && jointHasTopCap(live.index)) max += topCapHeightMm();
@@ -327,7 +443,14 @@
     return { ok: true, min: c - r, max: c + r, center: c };
   }
 
-  function axisValue(kindName, liveA, liveB, threeAxis) {
+  function cadAxisValue(kindName, liveA, liveB, threeAxis) {
+    const rangingParts = !!(liveA && liveA.kind === "pushrod") || !!(liveB && liveB.kind === "pushrod");
+    if (rangingParts && kindName === "芯々") {
+      return { ok: false, reason: "Pushrodはパッド上端の範囲寸法のため芯々は定義しません" };
+    }
+    if (rangingParts && kindName === "内々") {
+      return { ok: false, reason: "Pushrodはパッド上端の外々範囲寸法のみ対応します" };
+    }
     const ca = comp(liveA.point, threeAxis);
     const cb = comp(liveB.point, threeAxis);
     const center = Math.abs(cb - ca);
@@ -341,21 +464,44 @@
         endFace: describeCenter(liveB),
       };
     }
-    // 外々: 全体 min/max（Y は製品 JB 半高 9.1 + LEG 床 22.0 + TopCap 2.2）
-    // 内々: 向かい合う外形面。Y は 9.1、水平は CAD 球半径 10。
-    const ea = partExtent(liveA, threeAxis);
-    const eb = partExtent(liveB, threeAxis);
+    const ea = cadPartExtent(liveA, threeAxis);
+    const eb = cadPartExtent(liveB, threeAxis);
     if (!ea.ok) return { ok: false, reason: ea.reason };
     if (!eb.ok) return { ok: false, reason: eb.reason };
+    const ranging = !!(ea.ranging || eb.ranging);
+    if (ranging && kindName === "芯々") {
+      return { ok: false, reason: "Pushrodはパッド上端の範囲寸法のため芯々は定義しません" };
+    }
+    if (ranging && kindName === "内々") {
+      return { ok: false, reason: "Pushrodはパッド上端の外々範囲寸法のみ対応します" };
+    }
     const leftLive = ea.max < eb.min ? liveA : (eb.max < ea.min ? liveB : null);
     const rightLive = leftLive === liveA ? liveB : (leftLive === liveB ? liveA : null);
     const left = leftLive === liveA ? ea : (leftLive === liveB ? eb : null);
     const right = rightLive === liveA ? ea : (rightLive === liveB ? eb : null);
     const lo = Math.min(ea.min, eb.min);
     const hi = Math.max(ea.max, eb.max);
-    const startLive = ea.min <= eb.min ? liveA : liveB;
-    const endLive = ea.max >= eb.max ? liveA : liveB;
+    const startLive = (ea.ranging ? ea.padMin : ea.min) <= (eb.ranging ? eb.padMin : eb.min) ? liveA : liveB;
+    const endLive = (ea.ranging ? ea.padMax : ea.max) >= (eb.ranging ? eb.padMax : eb.max) ? liveA : liveB;
     if (kindName === "外々") {
+      if (ranging) {
+        const api = window.v3MeasureProduct;
+        const r = api && typeof api.rangeOuter === "function" ? api.rangeOuter(ea, eb) : null;
+        if (!r) return { ok: false, reason: "Pushrodの外々寸法を確定できません" };
+        return {
+          ok: true,
+          mm: r.distMin,
+          mmMin: r.distMin,
+          mmMax: r.distMax,
+          ranging: Math.abs(r.distMax - r.distMin) > 0.05,
+          a: r.minPair.a,
+          b: r.minPair.b,
+          aMax: r.maxPair.a,
+          bMax: r.maxPair.b,
+          startFace: describeExtent(startLive, threeAxis, "min"),
+          endFace: describeExtent(endLive, threeAxis, "max"),
+        };
+      }
       return {
         ok: true,
         mm: hi - lo,
@@ -376,6 +522,38 @@
       startFace: describeExtent(leftLive, threeAxis, "max"),
       endFace: describeExtent(rightLive, threeAxis, "min"),
     };
+  }
+
+  function attachFaces(val, threeAxis) {
+    if (!val || !val.ok) return val;
+    if (val.startFace && val.endFace) return val;
+    if (val.startSide === "center") {
+      val.startFace = describeCenter(val.startLive);
+      val.endFace = describeCenter(val.endLive);
+      return val;
+    }
+    val.startFace = describeExtent(val.startLive, threeAxis, val.startSide || "min");
+    val.endFace = describeExtent(val.endLive, threeAxis, val.endSide || "max");
+    return val;
+  }
+
+  function axisValue(kindName, liveA, liveB, threeAxis) {
+    const api = window.v3MeasureProduct;
+    if (!api || typeof api.axisValue !== "function") {
+      return { ok: false, reason: "製品実寸モジュールがありません" };
+    }
+    const val = api.axisValue(kindName, liveA, liveB, threeAxis, {
+      jointHasTopCap: jointHasTopCap,
+    });
+    return attachFaces(val, threeAxis);
+  }
+
+  function partExtent(live, threeAxis) {
+    const api = window.v3MeasureProduct;
+    if (!api || typeof api.productExtent !== "function") {
+      return { ok: false, reason: "製品実寸モジュールがありません" };
+    }
+    return api.productExtent(live, threeAxis, { jointHasTopCap: jointHasTopCap });
   }
 
   function rackIdsOf(liveA, liveB) {
@@ -421,47 +599,69 @@
     return null;
   }
 
-  function poleProductBetweenJoints(liveA, liveB, kindName, threeAxis) {
-    if (kindName !== "芯々" || threeAxis !== "y") return null;
-    if (!liveA || !liveB || liveA.kind !== "joint" || liveB.kind !== "joint") return null;
-    const ia = liveA.index;
-    const ib = liveB.index;
-    if (!Number.isFinite(ia) || !Number.isFinite(ib)) return null;
-    const ps = window.poles || [];
-    for (let i = 0; i < ps.length; i++) {
-      const p = ps[i];
-      if (!p) continue;
-      if (!((p.a === ia && p.b === ib) || (p.a === ib && p.b === ia))) continue;
-      if (p.isCustom) return null;
-      const ja = (window.joints || [])[p.a];
-      const jb = (window.joints || [])[p.b];
-      const cad = (ja && jb)
-        ? Math.hypot(
-          (Number(jb.x) || 0) - (Number(ja.x) || 0),
-          (Number(jb.y) || 0) - (Number(ja.y) || 0),
-          (Number(jb.z) || 0) - (Number(ja.z) || 0)
-        )
-        : null;
-      const resolved = (typeof window.resolvePoleSkuForEstimate === "function")
-        ? window.resolvePoleSkuForEstimate(p, cad)
-        : { skuMm: Number(p.lengthMm), custom: false };
-      if (!resolved || resolved.custom) return null;
-      const prod = (typeof window.getPoleProductLengthMm === "function")
-        ? window.getPoleProductLengthMm(resolved.skuMm)
-        : resolved.skuMm;
-      return prod > 0 ? prod : null;
-    }
-    return null;
+  function kindAbbrev(kindName) {
+    if (kindName === "芯々") return "CNT";
+    if (kindName === "内々") return "INS";
+    if (kindName === "外々") return "OUT";
+    return "";
   }
 
   function measureMmText(dim, mm) {
-    const cad = Math.round(mm || (dim && dim.mm) || 0);
-    if (dim && dim.productMm != null) {
-      const prod = Number(dim.productMm);
-      const prodStr = Number.isInteger(prod) ? String(prod) : prod.toFixed(1);
-      return prodStr + " mm · 製品 / 配置 " + cad;
+    if (dim && dim.invalid) return "無効";
+    const extra = dim && Number.isFinite(dim.mmMin) && Number.isFinite(dim.mmMax)
+      ? { mmMin: dim.mmMin, mmMax: dim.mmMax }
+      : null;
+    const v = Number.isFinite(mm) ? Number(mm) : Number(dim && dim.mm);
+    const api = window.v3MeasureProduct;
+    if (api && typeof api.formatMm === "function") return api.formatMm(v, extra);
+    if (extra && Math.abs(extra.mmMax - extra.mmMin) > 0.05) {
+      return extra.mmMin.toFixed(1) + " ～ " + extra.mmMax.toFixed(1) + " mm";
     }
-    return cad + " mm";
+    if (!Number.isFinite(v)) return "-";
+    return v.toFixed(1) + " mm";
+  }
+
+  // 表示専用。保存 kind（日本語）は変えず、ラベル用に略称へ変換する。
+  function measureLabelText(dim, mm, opts) {
+    const mmText = measureMmText(dim, mm);
+    if (!mmText || mmText === "無効" || mmText === "-") return mmText;
+    const abbr = kindAbbrev((dim && dim.kind) || (opts && opts.kind) || "");
+    const withKind = abbr ? (abbr + " " + mmText) : mmText;
+    if (opts && opts.withAxis) {
+      const axis = (opts.userAxis || (dim && dim.userAxis) || "").toString().toUpperCase();
+      if (axis === "X" || axis === "Y" || axis === "Z") return withKind + " [" + axis + "]";
+    }
+    return withKind;
+  }
+
+  function applyValToDim(dim, val) {
+    dim.mm = val.mm;
+    dim.productMm = val.mm;
+    dim.mmMin = Number.isFinite(val.mmMin) ? val.mmMin : null;
+    dim.mmMax = Number.isFinite(val.mmMax) ? val.mmMax : null;
+    dim.ranging = !!val.ranging;
+    dim.lineA = Number.isFinite(val.a) ? val.a : null;
+    dim.lineB = Number.isFinite(val.b) ? val.b : null;
+    dim.lineAMax = Number.isFinite(val.aMax) ? val.aMax : null;
+    dim.lineBMax = Number.isFinite(val.bMax) ? val.bMax : null;
+    dim.startFace = val.startFace || null;
+    dim.endFace = val.endFace || null;
+    return dim;
+  }
+
+  function clearDimValue(dim) {
+    dim.mm = null;
+    dim.productMm = null;
+    dim.mmMin = null;
+    dim.mmMax = null;
+    dim.ranging = false;
+    dim.lineA = null;
+    dim.lineB = null;
+    dim.lineAMax = null;
+    dim.lineBMax = null;
+    dim.startFace = null;
+    dim.endFace = null;
+    return dim;
   }
 
   function makeDim(kindName, threeAxis, refA, refB, savedFlag) {
@@ -494,11 +694,23 @@
       dim.reason = val.reason;
       return dim;
     }
-    dim.mm = val.mm;
-    dim.productMm = poleProductBetweenJoints(liveA, liveB, kindName, threeAxis);
-    dim.startFace = val.startFace || null;
-    dim.endFace = val.endFace || null;
+    applyValToDim(dim, val);
     return dim;
+  }
+
+  function isMissingPushrodRef(ref) {
+    if (!ref || ref.kind !== "pushrod") return false;
+    return !resolveRef(ref);
+  }
+
+  function pruneOrphanPushrodDims() {
+    function keep(d) {
+      if (!d) return false;
+      if (isMissingPushrodRef(d.refA) || isMissingPushrodRef(d.refB)) return false;
+      return true;
+    }
+    drafts = drafts.filter(keep);
+    saved = saved.filter(keep);
   }
 
   function refreshDim(dim) {
@@ -510,29 +722,22 @@
     dim.rackIds = rackIdsOf(liveA, liveB);
     if (!liveA || !liveB) {
       dim.invalid = true;
-      dim.reason = "参照部材が見つかりません";
-      dim.mm = null;
-      dim.productMm = null;
-      dim.startFace = null;
-      dim.endFace = null;
+      dim.reason = (isMissingPushrodRef(dim.refA) || isMissingPushrodRef(dim.refB))
+        ? "Pushrodが取り外されたため寸法を削除しました"
+        : "参照部材が見つかりません";
+      clearDimValue(dim);
       return dim;
     }
     const val = axisValue(dim.kind, liveA, liveB, dim.threeAxis);
     if (!val.ok) {
       dim.invalid = true;
       dim.reason = val.reason;
-      dim.mm = null;
-      dim.productMm = null;
-      dim.startFace = null;
-      dim.endFace = null;
+      clearDimValue(dim);
       return dim;
     }
     dim.invalid = false;
     dim.reason = null;
-    dim.mm = val.mm;
-    dim.productMm = poleProductBetweenJoints(liveA, liveB, dim.kind, dim.threeAxis);
-    dim.startFace = val.startFace || null;
-    dim.endFace = val.endFace || null;
+    applyValToDim(dim, val);
     return dim;
   }
 
@@ -550,10 +755,56 @@
     return out.filter(Boolean);
   }
 
+  function syncAxesFromInfer(liveA, liveB) {
+    const api = window.v3MeasureProduct;
+    const ua = axes();
+    let allowedThree = [];
+    if (api && typeof api.inferMeasureAxes === "function") {
+      allowedThree = api.inferMeasureAxes(liveA, liveB) || [];
+    }
+    const allowedUser = allowedThree.map(function (t) {
+      if (ua && typeof ua.userOfThree === "function") return ua.userOfThree(t);
+      return String(t || "").toUpperCase();
+    }).filter(Boolean);
+    allowedUserAxes = allowedUser;
+    const key = allowedUser.slice().sort().join(",");
+    if (key !== lastAllowedKey) {
+      lastAllowedKey = key;
+      userAxes = { X: false, Y: false, Z: false };
+      allowedUser.forEach(function (u) { userAxes[u] = true; });
+    } else if (allowedUser.length === 1) {
+      userAxes = { X: false, Y: false, Z: false };
+      userAxes[allowedUser[0]] = true;
+    } else if (allowedUser.length > 1) {
+      ["X", "Y", "Z"].forEach(function (u) {
+        if (allowedUser.indexOf(u) < 0) userAxes[u] = false;
+      });
+      if (!allowedUser.some(function (u) { return userAxes[u]; })) {
+        allowedUser.forEach(function (u) { userAxes[u] = true; });
+      }
+    }
+    return allowedThree;
+  }
+
   function createDraftsFromPicks() {
     if (!pickA || !pickB) return;
     drafts = [];
+    const liveA = resolveRef(pickA);
+    const liveB = resolveRef(pickB);
+    const allowedThree = syncAxesFromInfer(liveA, liveB);
+    if (!allowedThree.length) {
+      const dim = makeDim(kind, "x", pickA, pickB, false);
+      dim.invalid = true;
+      dim.mm = null;
+      dim.productMm = null;
+      dim.threeAxis = null;
+      dim.userAxis = "-";
+      dim.reason = "測定方向を自動判定できません";
+      drafts.push(dim);
+      return;
+    }
     selectedAxesThree().forEach(function (threeAxis) {
+      if (allowedThree.indexOf(threeAxis) < 0) return;
       drafts.push(makeDim(kind, threeAxis, pickA, pickB, false));
     });
   }
@@ -603,6 +854,7 @@
       };
       return refreshDim(dim);
     });
+    pruneOrphanPushrodDims();
     const uiState = data && data.measureUi;
     globalVisible = !(uiState && uiState.globalVisible === false);
     rackVisible = (uiState && uiState.rackVisible && typeof uiState.rackVisible === "object")
@@ -752,21 +1004,77 @@
       expandAabb(box, { x: live.bounds.maxX, y: live.bounds.maxY, z: live.bounds.maxZ });
       return;
     }
+    if (live.kind === "pushrod" && live.point) {
+      expandAabb(box, live.point);
+      if (Number.isFinite(live.padMaxY)) {
+        expandAabb(box, { x: live.point.x, y: live.padMaxY, z: live.point.z });
+      }
+      return;
+    }
+    if ((live.kind === "beam" || live.kind === "pole") && live.a && live.b) {
+      expandAabb(box, live.a);
+      expandAabb(box, live.b);
+    }
     if (live.point) expandAabb(box, live.point);
+  }
+
+  function expandJointWorld(box, index) {
+    const w = displayJoint(index);
+    if (w) {
+      expandAabb(box, w);
+      return;
+    }
+    const j = joints()[index];
+    if (j) expandAabb(box, j);
   }
 
   function dimAabb(liveA, liveB, rackIds) {
     const box = emptyAabb();
     expandLiveBounds(box, liveA);
     expandLiveBounds(box, liveB);
-    const want = {};
-    (rackIds || []).forEach(function (id) { if (id) want[id] = true; });
-    if (Object.keys(want).length) {
-      joints().forEach(function (j) {
-        if (j && want[j.rackId]) expandAabb(box, j);
-      });
-    }
     return finalizeAabb(box);
+  }
+
+  function memberRunAxis(live) {
+    if (!live || (live.kind !== "beam" && live.kind !== "pole")) return null;
+    if (live.a && live.b) return memberAlign(live.a, live.b);
+    return null;
+  }
+
+  function parallelRunAxis(liveA, liveB) {
+    const a = memberRunAxis(liveA);
+    const b = memberRunAxis(liveB);
+    if (!a || a !== b) return null;
+    return a;
+  }
+
+  function spanAlong(live, axis) {
+    const vals = [];
+    if (live && live.a) vals.push(comp(live.a, axis));
+    if (live && live.b) vals.push(comp(live.b, axis));
+    if (live && live.point) vals.push(comp(live.point, axis));
+    if (!vals.length) return { min: 0, max: 0 };
+    return { min: Math.min.apply(null, vals), max: Math.max.apply(null, vals) };
+  }
+
+  function pairSpanAlong(liveA, liveB, axis) {
+    const a = spanAlong(liveA, axis);
+    const b = spanAlong(liveB, axis);
+    return { min: Math.min(a.min, b.min), max: Math.max(a.max, b.max) };
+  }
+
+  function restAxis(measureAxis, runAxis) {
+    if (measureAxis !== "x" && runAxis !== "x") return "x";
+    if (measureAxis !== "y" && runAxis !== "y") return "y";
+    return "z";
+  }
+
+  function axisPt(measureAxis, mv, runAxis, rv, frozenAxis, fv) {
+    const p = pt(0, 0, 0);
+    setComp(p, measureAxis, mv);
+    setComp(p, runAxis, rv);
+    setComp(p, frozenAxis, fv);
+    return p;
   }
 
   function isParallelToThreeAxis(p0, p1, threeAxis, eps) {
@@ -824,22 +1132,35 @@
     return ["y", "x", "z"];
   }
 
-  function addLine(parent, pts, color, opacity) {
+  function addLine(parent, pts, color, opacity, dashed) {
     const THREE = T();
     if (!THREE) return;
     const world = (pts || []).map(asV3).filter(Boolean);
     if (world.length < 2) return;
     const geo = new THREE.BufferGeometry().setFromPoints(world);
-    const mat = new THREE.LineBasicMaterial({
-      color: color,
-      depthTest: false,
-      depthWrite: false,
-      transparent: true,
-      opacity: opacity == null ? 0.94 : opacity,
-    });
+    const mat = dashed && THREE.LineDashedMaterial
+      ? new THREE.LineDashedMaterial({
+        color: color == null ? 0x7dd3fc : color,
+        dashSize: 7,
+        gapSize: 4,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        opacity: opacity == null ? 0.72 : opacity,
+      })
+      : new THREE.LineBasicMaterial({
+        color: color,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        opacity: opacity == null ? 0.94 : opacity,
+      });
     const line = new THREE.Line(geo, mat);
     line.renderOrder = 990;
     line.raycast = function () {};
+    if (dashed && typeof line.computeLineDistances === "function") {
+      line.computeLineDistances();
+    }
     parent.add(line);
   }
 
@@ -872,40 +1193,107 @@
     addLine(parent, [a, b], color, 0.9);
   }
 
+  function extentOf(live, threeAxis) {
+    const prod = partExtent(live, threeAxis);
+    if (prod && prod.ok) return prod;
+    return cadPartExtent(live, threeAxis);
+  }
+
+  function distToExtent(e, coord) {
+    if (!e || !e.ok || !Number.isFinite(coord)) return Infinity;
+    const pts = [e.center, e.min, e.max, e.padMin, e.padMax];
+    let best = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      if (!Number.isFinite(pts[i])) continue;
+      const d = Math.abs(pts[i] - coord);
+      if (d < best) best = d;
+    }
+    return best;
+  }
+
+  function pairToLives(ea, eb, a, b) {
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return { vA: a, vB: b };
+    const keep = distToExtent(ea, a) + distToExtent(eb, b);
+    const swap = distToExtent(ea, b) + distToExtent(eb, a);
+    if (swap < keep - 1e-9) return { vA: b, vB: a };
+    return { vA: a, vB: b };
+  }
+
   function layoutLine(liveA, liveB, threeAxis, mm, kindName, slot, aabbHint) {
     if (!liveA || !liveB || !liveA.point || !liveB.point) return null;
+    const prodVal = axisValue(kindName, liveA, liveB, threeAxis);
+    const val = (prodVal && prodVal.ok) ? prodVal : cadAxisValue(kindName, liveA, liveB, threeAxis);
+    const ea = extentOf(liveA, threeAxis);
+    const eb = extentOf(liveB, threeAxis);
+    let v0 = comp(liveA.point, threeAxis);
+    let v1 = comp(liveB.point, threeAxis);
+    if (val && val.ok && Number.isFinite(val.a) && Number.isFinite(val.b)) {
+      const paired = pairToLives(ea, eb, val.a, val.b);
+      v0 = paired.vA;
+      v1 = paired.vB;
+    }
+    let vMax0 = null;
+    let vMax1 = null;
+    if (val && val.ok && val.ranging && Number.isFinite(val.bMax)) {
+      const pairedMax = pairToLives(ea, eb, Number.isFinite(val.aMax) ? val.aMax : v0, val.bMax);
+      vMax0 = pairedMax.vA;
+      vMax1 = pairedMax.vB;
+    }
     const p0 = clonePt(liveA.point);
     const p1 = clonePt(liveB.point);
-    const val = axisValue(kindName, liveA, liveB, threeAxis);
-    let v0 = comp(p0, threeAxis);
-    let v1 = comp(p1, threeAxis);
-    if (val && val.ok && Number.isFinite(val.a) && Number.isFinite(val.b)) {
-      v0 = val.a;
-      v1 = val.b;
-    }
-    const box = aabbHint || dimAabb(liveA, liveB, rackIdsOf(liveA, liveB));
+    setComp(p0, threeAxis, v0);
+    setComp(p1, threeAxis, v1);
     const off = LINE_OFF + Math.max(0, slot || 0) * SLOT_GAP;
+    const runAxis = parallelRunAxis(liveA, liveB);
     let d0;
     let d1;
-    if (threeAxis === "x") {
-      const zOut = box.maxZ + off;
-      const yOut = box.minY - FLOOR_GAP;
-      d0 = pt(v0, yOut, zOut);
-      d1 = pt(v1, yOut, zOut);
-    } else if (threeAxis === "z") {
-      const xOut = box.maxX + off;
-      const yOut = box.minY - FLOOR_GAP;
-      d0 = pt(xOut, yOut, v0);
-      d1 = pt(xOut, yOut, v1);
+    let path0;
+    let path1;
+    if (runAxis && runAxis !== threeAxis) {
+      const frozen = restAxis(threeAxis, runAxis);
+      const rest0 = comp(p0, frozen);
+      const rest1 = comp(p1, frozen);
+      const rest = (Math.abs(rest0 - rest1) <= EPS) ? rest0 : (rest0 + rest1) / 2;
+      const along = pairSpanAlong(liveA, liveB, runAxis);
+      const pickAlong = (comp(p0, runAxis) + comp(p1, runAxis)) / 2;
+      const useMax = Math.abs(along.max - pickAlong) >= Math.abs(pickAlong - along.min);
+      const runAt = (useMax ? along.max : along.min) + (useMax ? off : -off);
+      d0 = axisPt(threeAxis, v0, runAxis, runAt, frozen, rest);
+      d1 = axisPt(threeAxis, v1, runAxis, runAt, frozen, rest);
+      const h0 = axisPt(threeAxis, v0, runAxis, comp(p0, runAxis), frozen, rest0);
+      const h1 = axisPt(threeAxis, v1, runAxis, comp(p1, runAxis), frozen, rest1);
+      path0 = manhattanPath(h0, d0, [runAxis, frozen, threeAxis]);
+      path1 = manhattanPath(h1, d1, [runAxis, frozen, threeAxis]);
     } else {
-      const xOut = box.maxX + off;
-      const zOut = box.maxZ + off;
-      d0 = pt(xOut, v0, zOut);
-      d1 = pt(xOut, v1, zOut);
+      const box = dimAabb(liveA, liveB);
+      if (threeAxis === "x") {
+        const zOut = box.maxZ + off;
+        const yOut = box.minY - FLOOR_GAP;
+        d0 = pt(v0, yOut, zOut);
+        d1 = pt(v1, yOut, zOut);
+      } else if (threeAxis === "z") {
+        const xOut = box.maxX + off;
+        const yOut = box.minY - FLOOR_GAP;
+        d0 = pt(xOut, yOut, v0);
+        d1 = pt(xOut, yOut, v1);
+      } else {
+        const xOut = box.maxX + off;
+        const zOut = box.maxZ + off;
+        d0 = pt(xOut, v0, zOut);
+        d1 = pt(xOut, v1, zOut);
+      }
+      const order = helperOrder(threeAxis);
+      path0 = manhattanPath(p0, d0, order);
+      path1 = manhattanPath(p1, d1, order);
     }
-    const order = helperOrder(threeAxis);
-    const path0 = manhattanPath(p0, d0, order);
-    const path1 = manhattanPath(p1, d1, order);
+    let dMax0 = null;
+    let dMax1 = null;
+    if (vMax0 != null && vMax1 != null) {
+      dMax0 = clonePt(d0);
+      dMax1 = clonePt(d1);
+      setComp(dMax0, threeAxis, vMax0);
+      setComp(dMax1, threeAxis, vMax1);
+    }
     const mid = pt((d0.x + d1.x) / 2, (d0.y + d1.y) / 2, (d0.z + d1.z) / 2);
     const style = axisStyle(threeAxis);
     return {
@@ -913,6 +1301,8 @@
       m1: p1,
       d0: d0,
       d1: d1,
+      dMax0: dMax0,
+      dMax1: dMax1,
       mid: mid,
       path0: path0,
       path1: path1,
@@ -938,6 +1328,19 @@
       addLine(parent, [d0, d1], layout.color, 0.96);
       addTick(parent, d0, layout.three, layout.color);
       addTick(parent, d1, layout.three, layout.color);
+    }
+    if (layout.dMax0 && layout.dMax1) {
+      const cyan = 0x7dd3fc;
+      if (layout.d0 && Math.hypot(layout.dMax0.x - layout.d0.x, layout.dMax0.y - layout.d0.y, layout.dMax0.z - layout.d0.z) >= 0.5) {
+        addLine(parent, [layout.d0, layout.dMax0], cyan, 0.78, true);
+        addTick(parent, layout.dMax0, layout.three, cyan);
+      }
+      const a = layout.d1 || layout.dMax0;
+      const b = layout.dMax1;
+      if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) >= 0.5) {
+        addLine(parent, [a, b], cyan, 0.78, true);
+        addTick(parent, b, layout.three, cyan);
+      }
     }
   }
 
@@ -992,12 +1395,16 @@
     layouts.forEach(function (item, i) {
       const el = labelMarks[i];
       if (!el) return;
-      const mmText = measureMmText(item.dim || item, item.mm);
-      const caption = mmText + "|" + (item.user || "") + "|" + (item.css || "");
+      const src = item.dim || item;
+      const mmText = measureMmText(src, item.mm);
+      const abbr = kindAbbrev(src && src.kind);
+      const caption = (abbr || "") + "|" + mmText + "|" + (item.user || "") + "|" + (item.css || "");
       if (el.getAttribute("data-caption") !== caption) {
-        el.innerHTML = '<span class="v3-measure-mm">' + mmText + "</span>"
+        el.innerHTML = (abbr ? '<span class="v3-measure-kind">' + abbr + "</span>" : "")
+          + '<span class="v3-measure-mm">' + mmText + "</span>"
           + '<span class="v3-measure-ax" style="background:' + item.css + '">' + item.user + "</span>";
         el.setAttribute("data-caption", caption);
+        el.setAttribute("data-kind", (src && src.kind) || "");
         el.setAttribute("data-user-axis", item.user || "");
         el.setAttribute("data-three-axis", item.three || "");
         el.style.borderColor = item.css || "#334155";
@@ -1055,20 +1462,9 @@
     overlay = new THREE.Group();
     overlay.name = "v3MeasureOverlay";
     overlay.renderOrder = 990;
-    const aabb = emptyAabb();
     const lives = vis.map(function (dim) {
-      const liveA = resolveRef(dim.refA);
-      const liveB = resolveRef(dim.refB);
-      if (liveA && liveA.point) expandAabb(aabb, liveA.point);
-      if (liveB && liveB.point) expandAabb(aabb, liveB.point);
-      (dim.rackIds || []).forEach(function (id) {
-        joints().forEach(function (j) {
-          if (j && j.rackId === id) expandAabb(aabb, j);
-        });
-      });
-      return { dim: dim, liveA: liveA, liveB: liveB };
+      return { dim: dim, liveA: resolveRef(dim.refA), liveB: resolveRef(dim.refB) };
     });
-    const box = finalizeAabb(aabb);
     const slots = { x: 0, y: 0, z: 0 };
     const layouts = [];
     lives.forEach(function (item) {
@@ -1077,7 +1473,7 @@
       const base = slots[axis] || 0;
       slots[axis] = base + 1;
       const slot = base + (extraById[item.dim.id] || 0);
-      const layout = layoutLine(item.liveA, item.liveB, axis, item.dim.mm, item.dim.kind, slot, box);
+      const layout = layoutLine(item.liveA, item.liveB, axis, item.dim.mm, item.dim.kind, slot, null);
       if (!layout) return;
       layout.id = item.dim.id;
       layout.dim = item.dim;
@@ -1146,6 +1542,25 @@
     }
     if (live.kind === "joint") {
       pushUniqueMesh(out, (window.jointMeshes || [])[live.index]);
+      return out;
+    }
+    if (live.kind === "pushrod") {
+      const set = new Set([live.index]);
+      const groups = (window.v3Pushrod && typeof window.v3Pushrod.groupsForJoints === "function")
+        ? (window.v3Pushrod.groupsForJoints(set) || [])
+        : [];
+      groups.forEach(function (g) {
+        if (!g) return;
+        if (g.isMesh) pushUniqueMesh(out, g);
+        if (typeof g.traverse === "function") {
+          g.traverse(function (child) {
+            if (child && child.isMesh && !(child.userData && child.userData.v3PushrodRange)) {
+              pushUniqueMesh(out, child);
+            }
+          });
+        }
+      });
+      if (!out.length) pushUniqueMesh(out, (window.jointMeshes || [])[live.index]);
       return out;
     }
     if (live.data && live.data.mesh) pushUniqueMesh(out, live.data.mesh);
@@ -1219,6 +1634,9 @@
     pickA = null;
     pickB = null;
     drafts = [];
+    allowedUserAxes = null;
+    lastAllowedKey = "";
+    userAxes = { X: true, Y: true, Z: true };
     clearHover();
     clearPickHighlight();
   }
@@ -1259,6 +1677,7 @@
   function refCaption(ref) {
     if (!ref) return "";
     if (ref.kind === "leg") return "LEG";
+    if (ref.kind === "pushrod") return pushrodLabel(ref.pushrodType);
     if (ref.kind === "joint") return jointHasTopCap(ref.index) ? "JB（TopCapあり）" : "JB";
     if (ref.kind === "beam") return "Beam";
     if (ref.kind === "pole") return "Pole";
@@ -1281,7 +1700,7 @@
     chip.title = style ? (style.user + "＝" + style.meaning) : "";
     const main = document.createElement("div");
     main.className = "v3-meas-item-main";
-    main.textContent = dim.invalid ? "無効" : (measureMmText(dim, dim.mm) + " · " + dim.kind);
+    main.textContent = dim.invalid ? "無効" : measureLabelText(dim, dim.mm);
     const sub = document.createElement("div");
     sub.className = "v3-meas-item-sub";
     const racks = (dim.rackIds || []).map(function (id) {
@@ -1316,7 +1735,7 @@
       ? ("始点 " + refCaption(pickA) + " → 終点 " + refCaption(pickB) + "。軸を確認して保存")
       : (pickA
         ? ("始点を選択済み・終点を選択してください（始点 " + refCaption(pickA) + "）")
-        : "1点目をクリック（LEG・JB・Beam・Pole）");
+        : "1点目をクリック（LEG・JB・Pushrod・Beam・Pole）");
     root.appendChild(note);
 
     const kinds = document.createElement("div");
@@ -1340,6 +1759,8 @@
     const axisRow = document.createElement("div");
     axisRow.className = "v3-meas-axes";
     ["X", "Y", "Z"].forEach(function (u) {
+      const restricted = Array.isArray(allowedUserAxes);
+      if (restricted && allowedUserAxes.indexOf(u) < 0) return;
       const lab = document.createElement("label");
       lab.className = "v3-meas-ax";
       const info = axisStyle(u);
@@ -1347,6 +1768,7 @@
       const ck = document.createElement("input");
       ck.type = "checkbox";
       ck.checked = !!userAxes[u];
+      if (restricted && allowedUserAxes.length === 1) ck.disabled = true;
       ck.setAttribute("aria-label", u + (info ? "（" + info.meaning + "）" : ""));
       ck.addEventListener("change", function () {
         userAxes[u] = !!ck.checked;
@@ -1508,7 +1930,7 @@
     if (ev.button != null && ev.button !== 0) return;
     const canvas = window.renderer && window.renderer.domElement;
     if (!canvas || !canvas.contains(ev.target)) return;
-    const hit = window.v3CadOps && window.v3CadOps.pickAt(ev.clientX, ev.clientY, { includeLeg: true });
+    const hit = window.v3CadOps && window.v3CadOps.pickAt(ev.clientX, ev.clientY, { includeLeg: true, keepPushrod: true });
     const ref = captureRef(hit);
     if (!ref) return;
     ev.preventDefault();
@@ -1535,8 +1957,8 @@
     if (!modeOn) return;
     const canvas = window.renderer && window.renderer.domElement;
     if (!canvas || !canvas.contains(ev.target)) return;
-    const hit = window.v3CadOps && window.v3CadOps.pickAt(ev.clientX, ev.clientY, { includeLeg: true });
-    if (hit && (hit.kind === "joint" || hit.kind === "beam" || hit.kind === "pole" || hit.kind === "leg")
+    const hit = window.v3CadOps && window.v3CadOps.pickAt(ev.clientX, ev.clientY, { includeLeg: true, keepPushrod: true });
+    if (hit && (hit.kind === "joint" || hit.kind === "beam" || hit.kind === "pole" || hit.kind === "leg" || hit.kind === "pushrod")
         && !sameRef(hit, pickA) && !sameRef(hit, pickB)) {
       const mesh = hit.mesh;
       const hoverTarget = mesh && mesh.userData && (mesh.userData.v3LegBase || mesh.userData.v3LegCone)
@@ -1565,7 +1987,7 @@
   function remapAfterJointIndexMap(indexMap) {
     function remapRef(ref) {
       if (!ref) return;
-      if (ref.kind === "joint" && Number.isFinite(ref.index) && indexMap && indexMap[ref.index] >= 0) {
+      if ((ref.kind === "joint" || ref.kind === "pushrod") && Number.isFinite(ref.index) && indexMap && indexMap[ref.index] >= 0) {
         ref.index = indexMap[ref.index];
       }
     }
@@ -1577,6 +1999,30 @@
     saved = saved.filter(Boolean);
     refreshPickHighlight();
     refreshVisuals(true);
+  }
+
+  function plainPt(p) {
+    if (!p) return null;
+    const x = Number(p.x);
+    const y = Number(p.y);
+    const z = Number(p.z);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
+    return { x: x, y: y, z: z };
+  }
+
+  function drawingGeom(d) {
+    if (!d || d.invalid || d.visible === false) return null;
+    const liveA = resolveRef(d.refA);
+    const liveB = resolveRef(d.refB);
+    const lay = layoutLine(liveA, liveB, d.threeAxis, d.mm, d.kind, 0, null);
+    if (!lay) return null;
+    return {
+      axis: d.threeAxis || null,
+      a: plainPt(lay.d0),
+      b: plainPt(lay.d1),
+      aMax: plainPt(lay.dMax0),
+      bMax: plainPt(lay.dMax1),
+    };
   }
 
   window.v3Measure = {
@@ -1591,16 +2037,34 @@
     setGlobalVisible: setGlobalVisible,
     isGlobalVisible: function () { return globalVisible !== false; },
     list: function () { return allDims().map(function (d) { return Object.assign({}, d); }); },
-    refresh: function () { allDims().forEach(refreshDim); refreshPickHighlight(); refreshVisuals(true); refreshPanel(); },
+    refresh: function () {
+      pruneOrphanPushrodDims();
+      allDims().forEach(refreshDim);
+      pruneOrphanPushrodDims();
+      refreshPickHighlight();
+      refreshVisuals(true);
+      refreshPanel();
+    },
+    onPushrodChanged: function () {
+      pruneOrphanPushrodDims();
+      allDims().forEach(refreshDim);
+      pruneOrphanPushrodDims();
+      refreshPickHighlight();
+      refreshVisuals(true);
+      refreshPanel();
+    },
     remapAfterJointIndexMap: remapAfterJointIndexMap,
     axisValue: axisValue,
+    cadAxisValue: cadAxisValue,
     partExtent: partExtent,
+    cadPartExtent: cadPartExtent,
     memberAlign: memberAlign,
     captureRef: captureRef,
     resolveRef: resolveRef,
     jointHasTopCap: jointHasTopCap,
     topCapHeightMm: topCapHeightMm,
     makeDim: makeDim,
+    drawingGeom: drawingGeom,
     meshesOfRef: meshesOfRef,
     refreshPickHighlight: refreshPickHighlight,
     clearPickHighlight: clearPickHighlight,
@@ -1611,6 +2075,21 @@
       pickB = b || null;
       refreshPickHighlight();
     },
+    createDraftsFromPicks: createDraftsFromPicks,
+    getAllowedUserAxes: function () {
+      return Array.isArray(allowedUserAxes) ? allowedUserAxes.slice() : null;
+    },
+    getUserAxes: function () {
+      return { X: !!userAxes.X, Y: !!userAxes.Y, Z: !!userAxes.Z };
+    },
+    setKind: function (k) {
+      if (KINDS.indexOf(k) < 0) return;
+      kind = k;
+      createDraftsFromPicks();
+    },
+    measureMmText: measureMmText,
+    kindAbbrev: kindAbbrev,
+    measureLabelText: measureLabelText,
     paintedMeshes: function () {
       return painted.map(function (p) {
         return p && p.mesh;

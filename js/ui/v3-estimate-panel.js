@@ -90,7 +90,11 @@
         td(String(row.qty || 0), "num col-qty");
         if (staff) td(stockLabel(row), "num col-stock");
         if (row.registered === false) {
-          td("未登録", "num col-unit is-unregistered");
+          const missing = (row.key === "levelingFootA" || row.key === "levelingFootB"
+            || row.key === "pushrodS" || row.key === "pushrodL")
+            ? "単価未設定"
+            : "未登録";
+          td(missing, "num col-unit is-unregistered");
           td("—", "num col-sub");
         } else {
           td(yen(row.unitPrice), "num col-unit");
@@ -173,7 +177,6 @@
   }
 
   function ensureLines() {
-    if (lines().length) return;
     if (typeof window.calcAndRenderEstimate === "function") {
       try { window.calcAndRenderEstimate(); } catch (e) {}
     }

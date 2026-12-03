@@ -491,7 +491,15 @@
       .map(function (nominal) { return poleProductGapMm(nominal); })
       .filter(function (len) { return len > 0; });
     const N = gaps.length;
-    if (N === 0) return 0;
+    // N=0: 単独JB段。床側 LEG・天側 TopCap は summarize / hasLeg・hasTopCap 側で加減する。
+    // H = LEG 12.9 + JB 18.2 + TopCap 2.2 = 33.3（標準脚・TopCap付き）
+    if (N === 0) {
+      const outerHeight0 = V_LEG + V_JB_BODY + V_TC;
+      if (window.__CR_DBG_DIM__) {
+        console.log("[dim-utils] calcPoleOuterHeightMm: N=0 (single JB stack), result=" + outerHeight0);
+      }
+      return outerHeight0;
+    }
     const sum = gaps.reduce(function (s, v) { return s + v; }, 0);
     const outerHeight = V_LEG + (N + 1) * V_JB_BODY + sum + V_TC;
     if (window.__CR_DBG_DIM__) {
@@ -551,7 +559,8 @@
         const sku = resolved && Number(resolved.skuMm) > 0 ? Number(resolved.skuMm) : 0;
         if (sku > 0) skus.push(sku);
       }
-      if (skus.length) columns.push(skus);
+      // POLE 無しの単独JB列も高さ集計対象（空 sku → calcPoleOuterHeightMm([])）
+      if (skus.length || pts.length >= 1) columns.push(skus);
     });
     return columns;
   };
@@ -571,17 +580,35 @@
     }
     const min = Math.min.apply(null, heights);
     const max = Math.max.apply(null, heights);
-    const unique = Math.abs(max - min) <= POLE_PITCH_EPS_MM;
+    const extraMax = (hasLeg !== false && typeof window.getRackFootExtensionMaxMm === "function")
+      ? (Number(window.getRackFootExtensionMaxMm()) || 0)
+      : 0;
+    let extraAll = extraMax;
+    if (extraMax > 0 && window.v3LevelingFoot && typeof window.v3LevelingFoot.extensionMm === "function") {
+      const list = window.legs || [];
+      let minExt = extraMax;
+      for (let i = 0; i < list.length; i++) {
+        const n = window.v3LevelingFoot.extensionMm(list[i]);
+        if (n < minExt) minExt = n;
+      }
+      if (list.length && minExt < extraMax) extraAll = 0;
+    }
+    if (extraAll > 0) {
+      for (let e = 0; e < heights.length; e++) heights[e] += extraAll;
+    }
+    const min2 = extraAll > 0 ? Math.min.apply(null, heights) : min;
+    const max2 = extraAll > 0 ? Math.max.apply(null, heights) : (extraMax > 0 ? max + extraMax : max);
+    const unique = Math.abs(max2 - min2) <= POLE_PITCH_EPS_MM;
     if (unique) {
-      return { unique: true, value: min, min: min, max: max, text: null, note: null };
+      return { unique: true, value: min2, min: min2, max: max2, text: null, note: null };
     }
     return {
       unique: false,
       value: null,
-      min: min,
-      max: max,
-      text: min.toFixed(1) + "〜" + max.toFixed(1),
-      note: "CAD接続位置は一致。実寸高さは構成により " + min.toFixed(1) + "〜" + max.toFixed(1) + " mm",
+      min: min2,
+      max: max2,
+      text: min2.toFixed(1) + "〜" + max2.toFixed(1),
+      note: "CAD接続位置は一致。実寸高さは構成により " + min2.toFixed(1) + "〜" + max2.toFixed(1) + " mm",
     };
   };
 
@@ -601,6 +628,11 @@
 
   window.getFloorYFromBottomJointMm = function getFloorYFromBottomJointMm(jointY) {
     return (Number(jointY) || 0) - V_FLOOR_TO_JB_CENTER;
+  };
+
+  // 最下段JB中心が 0 のときの製品ワールド床面（LEG底面）。グリッド・構造物の共通基準。
+  window.getProductFloorYMm = function getProductFloorYMm() {
+    return window.getFloorYFromBottomJointMm(0);
   };
 
   window.getTopOuterYFromJointMm = function getTopOuterYFromJointMm(jointY, hasTopCap) {

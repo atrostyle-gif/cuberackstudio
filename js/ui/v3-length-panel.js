@@ -142,6 +142,7 @@
     const mode = window.v3GetActiveToolMode ? window.v3GetActiveToolMode() : window.__V3_TOOL_MODE__;
     if (mode === "pole") return "pole";
     if (mode === "beam") return "beam";
+    if (mode === "structure") return "structure";
     return null;
   }
 
@@ -350,7 +351,7 @@
   let switchingAddKind = false;
 
   function selectAddKind(kind) {
-    kind = kind === "pole" ? "pole" : "beam";
+    kind = kind === "pole" ? "pole" : kind === "structure" ? "structure" : "beam";
     if (switchingAddKind) return;
     if (addKind === kind && addToolKind() === kind) return;
     switchingAddKind = true;
@@ -374,16 +375,16 @@
     }
   }
 
-  function kindRow(activeKind, onBeam, onPole) {
+  function kindRow(activeKind, onBeam, onPole, onStructure) {
     const row = document.createElement("div");
     row.className = "v3-len-modes v3-len-kinds";
     row.setAttribute("role", "tablist");
     row.setAttribute("aria-label", "追加する部材");
     const beam = document.createElement("button");
     beam.type = "button";
-    beam.className = "v3-len-mode" + (activeKind !== "pole" ? " is-on" : "");
+    beam.className = "v3-len-mode" + (activeKind === "beam" ? " is-on" : "");
     beam.textContent = "BEAM";
-    beam.setAttribute("aria-pressed", activeKind !== "pole" ? "true" : "false");
+    beam.setAttribute("aria-pressed", activeKind === "beam" ? "true" : "false");
     beam.addEventListener("click", function (ev) {
       ev.preventDefault();
       onBeam();
@@ -397,8 +398,18 @@
       ev.preventDefault();
       onPole();
     });
+    const st = document.createElement("button");
+    st.type = "button";
+    st.className = "v3-len-mode" + (activeKind === "structure" ? " is-on" : "");
+    st.textContent = "構造物";
+    st.setAttribute("aria-pressed", activeKind === "structure" ? "true" : "false");
+    st.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      if (typeof onStructure === "function") onStructure();
+    });
     row.appendChild(beam);
     row.appendChild(pole);
+    row.appendChild(st);
     return row;
   }
 
@@ -542,12 +553,20 @@
       return;
     }
     root.innerHTML = "";
-    const pref = prefs[addKind];
-    root.appendChild(kindRow(addKind, function () {
+    root.appendChild(kindRow(addKind === "pole" ? "pole" : addKind === "structure" ? "structure" : "beam", function () {
       selectAddKind("beam");
     }, function () {
       selectAddKind("pole");
+    }, function () {
+      selectAddKind("structure");
     }));
+    if (addKind === "structure") {
+      if (window.v3Structures && typeof window.v3Structures.fillAddForm === "function") {
+        window.v3Structures.fillAddForm(root);
+      }
+      return;
+    }
+    const pref = prefs[addKind];
     const current = document.createElement("p");
     current.className = "v3-len-current";
     const shown = displayAddMm(addKind);
@@ -892,9 +911,9 @@
         return;
       }
     }
-    addKind = opts.kind === "pole" ? "pole" : "beam";
+    addKind = opts.kind === "pole" ? "pole" : opts.kind === "structure" ? "structure" : "beam";
     addMsg = "";
-    restoreForCurrentType();
+    if (addKind !== "structure") restoreForCurrentType();
     hideFloatingLengthUi();
     if (openOnRail(RAIL_ADD)) {
       syncChip();
@@ -902,15 +921,16 @@
     }
     const w = ui();
     if (!w || typeof w.openPopup !== "function") return;
+    const addTitle = addKind === "pole" ? "Pole追加" : addKind === "structure" ? "構造物を追加" : "Beam追加";
     if (isAddOpen()) {
-      setPopupTitle(addKind === "pole" ? "Pole追加" : "Beam追加");
+      setPopupTitle(addTitle);
       fillAdd($("v3-len-add-root"));
       applyAddShell();
       syncChip();
       return;
     }
     w.openPopup(ADD_ID, {
-      title: addKind === "pole" ? "Pole追加" : "Beam追加",
+      title: addTitle,
       compact: true,
       hideActions: true,
       skipFocus: true,

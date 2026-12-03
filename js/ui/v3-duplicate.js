@@ -219,6 +219,7 @@
       rackId: rackId,
     };
     if (src.material !== undefined) joint.material = src.material;
+    if (src.pushrodType === "S" || src.pushrodType === "L") joint.pushrodType = src.pushrodType;
     joints().push(joint);
     const idx = joints().length - 1;
     let mesh = null;
@@ -287,20 +288,26 @@
     const js = joints();
     const j = js[jointIndex];
     if (!j) return null;
-    const mesh = typeof window.createLegMeshForJointIndex === "function"
-      ? window.createLegMeshForJointIndex(jointIndex)
-      : null;
     const material = src && src.material;
+    const foot = (window.v3LevelingFoot && typeof window.v3LevelingFoot.fieldsFromRaw === "function")
+      ? window.v3LevelingFoot.fieldsFromRaw(src)
+      : { footKind: "standard", footBCount: 0 };
+    const mesh = typeof window.createLegMeshForJointIndex === "function"
+      ? window.createLegMeshForJointIndex(jointIndex, foot)
+      : null;
     if (mesh && typeof window.applyMaterialColorToMesh === "function") {
-      window.applyMaterialColorToMesh(mesh, material);
+      window.applyMaterialColorToMesh(mesh, foot.footKind === "leveling" ? "IRON" : material);
     }
     const leg = {
       id: uniqueId(window.newLegClientId, used),
       jointIndex: jointIndex,
       jointId: typeof j.id === "string" ? j.id : null,
-      material: material,
+      material: foot.footKind === "leveling" ? "IRON" : material,
       mesh: mesh,
     };
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.applyFields === "function") {
+      window.v3LevelingFoot.applyFields(leg, foot);
+    }
     if (Number.isFinite(src && src.height)) leg.height = src.height;
     legs().push(leg);
     return leg;
@@ -433,6 +440,7 @@
     try { window.rebuildBoards && window.rebuildBoards(); } catch (e) {}
     try { wl() && wl().refreshVisibility && wl().refreshVisibility(); } catch (e) {}
     try { window.syncLegsToConnectedJoints && window.syncLegsToConnectedJoints(); } catch (e) {}
+    try { window.v3Pushrod && window.v3Pushrod.syncMeshes && window.v3Pushrod.syncMeshes(); } catch (e) {}
     try { window.calcAndRenderEstimate && window.calcAndRenderEstimate(); } catch (e) {}
     try { window.requestEstimateRender && window.requestEstimateRender("duplicate rack"); } catch (e2) {}
 

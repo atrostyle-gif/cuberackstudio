@@ -79,6 +79,46 @@
     return { w: Math.max(1, br.width), h: Math.max(1, br.height) };
   }
 
+  function ensureDimCanvas(node) {
+    if (!node) return null;
+    if (node.dim && node.dim.parentNode === node.root) return node.dim;
+    const c = document.createElement("canvas");
+    c.className = "draw-ortho-dims";
+    c.setAttribute("aria-hidden", "true");
+    if (node.hit && node.hit.parentNode === node.root) node.root.insertBefore(c, node.hit);
+    else node.root.appendChild(c);
+    node.dim = c;
+    return c;
+  }
+
+  function beginDimLayer(rect, hide, opts) {
+    if (!pageActive || printing || !rect) return null;
+    const node = slots[SLOT];
+    if (!node || !node.root) return null;
+    const c = ensureDimCanvas(node);
+    if (!c) return null;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cssW = Math.max(2, Number(rect.w) || 2);
+    const cssH = Math.max(2, Number(rect.h) || 2);
+    const pw = Math.max(2, Math.round(cssW * dpr));
+    const ph = Math.max(2, Math.round(cssH * dpr));
+    if (c.width !== pw) c.width = pw;
+    if (c.height !== ph) c.height = ph;
+    c.style.width = cssW + "px";
+    c.style.height = cssH + "px";
+    const dctx = c.getContext("2d");
+    if (!dctx) return null;
+    dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dctx.clearRect(0, 0, cssW, cssH);
+    if (hide) return null;
+    const titleBand = (opts && Number.isFinite(Number(opts.titleBand))) ? Number(opts.titleBand) : 36;
+    dctx.beginPath();
+    dctx.rect(1, titleBand, cssW - 2, Math.max(1, cssH - titleBand - 1));
+    dctx.clip();
+    dctx.translate(-rect.x, -rect.y);
+    return dctx;
+  }
+
   function layoutSlot(rect) {
     const node = slots[SLOT];
     if (!node || !rect) return;
@@ -88,7 +128,19 @@
     node.root.style.height = rect.h + "px";
     node.root.style.display = pageActive && !printing ? "block" : "none";
     if (node.nav) node.nav.style.display = "none";
+    ensureDimCanvas(node);
     syncGl(rect);
+  }
+
+  function overlayReady() {
+    if (!pageActive || printing || !overlay) return false;
+    const node = slots[SLOT];
+    if (!node || !node.root) return false;
+    const w = node.root.clientWidth;
+    const h = node.root.clientHeight;
+    if (!(w > 2 && h > 2)) return false;
+    const preview = window.v3DrawingPreview;
+    return !!(preview && preview.hasScene() && typeof preview.hasOrtho === "function" && preview.hasOrtho(SLOT));
   }
 
   function syncGl(rect) {
@@ -211,7 +263,12 @@
     if (!pageActive || printing) return;
     if (ev.button !== 0) return;
     const pt = canvasXY(ev);
-    const dimHit = !ev.shiftKey && window.__CR_hitDimLine ? window.__CR_hitDimLine(pt.x, pt.y, payload()) : null;
+    let dimHit = null;
+    try {
+      dimHit = !ev.shiftKey && window.__CR_hitDimLine ? window.__CR_hitDimLine(pt.x, pt.y, payload()) : null;
+    } catch (eHit) {
+      dimHit = null;
+    }
     const hit = slots[slot] && slots[slot].hit;
     if (dimHit && window.__CR_beginDimDrag) {
       dragging = { type: "dim", slot: slot, horizontal: dimHit.isHorizontal };
@@ -245,7 +302,12 @@
     if (!dragging || dragging.type !== "pan" || dragging.slot !== slot) {
       if (!dragging) {
         const pt = canvasXY(ev);
-        const dimHit = window.__CR_hoverDimLine ? window.__CR_hoverDimLine(pt.x, pt.y, payload()) : null;
+        let dimHit = null;
+        try {
+          dimHit = window.__CR_hoverDimLine ? window.__CR_hoverDimLine(pt.x, pt.y, payload()) : null;
+        } catch (eHover) {
+          dimHit = null;
+        }
         const hit = slots[slot] && slots[slot].hit;
         if (hit) hit.style.cursor = dimHit ? (dimHit.isHorizontal ? "ns-resize" : "ew-resize") : "grab";
       }
@@ -376,6 +438,8 @@
   window.v3DrawingOrthoNav = {
     layout: layout,
     syncPage: syncPage,
+    overlayReady: overlayReady,
+    beginDimLayer: beginDimLayer,
     setPrint: setPrint,
     onPaperChange: onPaperChange,
     getStates: function () { return states; },

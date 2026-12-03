@@ -53,15 +53,21 @@
       if (mesh === obj) return i;
       const ud = mesh.userData || {};
       if (ud.v3LegBase === obj || ud.v3LegCone === obj) return i;
+      // LevelingFoot Base / Extension 子メッシュ
+      if (ud.v3FootAMesh === obj) return i;
+      const bs = ud.v3FootBMeshes;
+      if (bs && bs.indexOf && bs.indexOf(obj) >= 0) return i;
     }
     let cur = obj;
     while (cur) {
-      const type = cur.userData && cur.userData.type;
-      if (type === "leg") {
+      const ud = cur.userData || {};
+      const type = ud.type;
+      const isFootPart = !!(ud.v3FootPart || ud.v3FootB || ud.v3FootA || ud.v3Leveling);
+      if (type === "leg" || isFootPart) {
         for (let i = 0; i < legs.length; i++) {
           if (legs[i] && legs[i].mesh === cur) return i;
         }
-        const ji = cur.userData.jointIndex;
+        const ji = ud.jointIndex;
         if (typeof ji === "number") {
           for (let i = 0; i < legs.length; i++) {
             if (legs[i] && legs[i].jointIndex === ji) return i;
@@ -74,6 +80,14 @@
   }
 
   function classifyHit(obj, beams, poles, joints, shelves, panels, legs) {
+    if (window.v3Pushrod && typeof window.v3Pushrod.classifyMesh === "function") {
+      const rod = window.v3Pushrod.classifyMesh(obj);
+      if (rod) return rod;
+    }
+    if (window.v3Structures && typeof window.v3Structures.classifyMesh === "function") {
+      const st = window.v3Structures.classifyMesh(obj);
+      if (st) return st;
+    }
     let idx = ancestorIndex(poles, obj);
     if (idx >= 0) return { kind: "pole", index: idx, mesh: poles[idx].mesh, data: poles[idx] };
     idx = ancestorIndex(beams, obj);
@@ -109,6 +123,14 @@
 
     const conn = visibleMeshes(beams).concat(visibleMeshes(poles));
     if (conn.length) hits.push.apply(hits, window.raycaster.intersectObjects(conn, true));
+    if (window.v3Pushrod && typeof window.v3Pushrod.meshesForPick === "function") {
+      const rodMeshes = window.v3Pushrod.meshesForPick();
+      if (rodMeshes && rodMeshes.length) hits.push.apply(hits, window.raycaster.intersectObjects(rodMeshes, true));
+    }
+    if (window.v3Structures && typeof window.v3Structures.meshesForPick === "function") {
+      const stMeshes = window.v3Structures.meshesForPick();
+      if (stMeshes && stMeshes.length) hits.push.apply(hits, window.raycaster.intersectObjects(stMeshes, false));
+    }
     const jointVis = joints.filter((m) => m && m.visible);
     if (jointVis.length) hits.push.apply(hits, window.raycaster.intersectObjects(jointVis, true));
     const boards = visibleMeshes(shelves).concat(visibleMeshes(panels));
@@ -118,14 +140,69 @@
       if (legMeshes.length) hits.push.apply(hits, window.raycaster.intersectObjects(legMeshes, true));
     }
     hits.sort((a, b) => a.distance - b.distance);
-    if (opts && opts.includeLeg) {
-      const aimed = jointNearClick(hits, clientX, clientY, beams, poles, joints, shelves, panels, legs);
-      if (aimed) return aimed;
+    if (opts && opts.preferLeg && legs.length) {
+      for (let i = 0; i < hits.length; i++) {
+        const tagged = classifyHit(hits[i].object, beams, poles, joints, shelves, panels, legs);
+        if (tagged && tagged.kind === "leg") {
+          if (hits[i].point) tagged.point = hits[i].point;
+          return tagged;
+        }
+      }
     }
-    return pickFromHits(hits, beams, poles, joints, shelves, panels, legs, { preferBoard: preferBoard, includeLeg: !!(opts && opts.includeLeg) });
+    if (opts && opts.includeLeg) {
+      const first = hits[0] ? classifyHit(hits[0].object, beams, poles, joints, shelves, panels, legs) : null;
+      // 最近傍が脚でも、JB 高さのヒットかつレイ上に JB があれば JB を返す（脚メッシュが JB と重なる場合）。
+      // 脚本体（JBより十分下）は脚のまま。preferLeg（測定）時は脚優先。
+      if (first && first.kind === "leg") {
+        if (!(opts && opts.preferLeg)) {
+          const aimedJoint = jointNearClick(hits, clientX, clientY, beams, poles, joints, shelves, panels, legs, opts);
+          if (aimedJoint) return asMeasureHit(aimedJoint, opts);
+          const hy = hits[0].point ? hits[0].point.y : null;
+          const jr = (typeof window.jointRadius === "number" ? window.jointRadius : 10) + 8;
+          if (hy != null) {
+            for (let i = 0; i < hits.length; i++) {
+              const tagged = classifyHit(hits[i].object, beams, poles, joints, shelves, panels, legs);
+              if (!tagged || tagged.kind !== "joint") continue;
+              const cad = window.joints[tagged.index];
+              if (!cad) continue;
+              const jy = (window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function")
+                ? ((window.v3ProductDraw.displayJoint(tagged.index) || cad).y)
+                : cad.y;
+              if (Math.abs(hy - jy) <= jr) {
+                if (hits[i].point) tagged.point = hits[i].point;
+                return asMeasureHit(tagged, opts);
+              }
+            }
+          }
+        }
+        if (hits[0].point) first.point = hits[0].point;
+        return asMeasureHit(first, opts);
+      }
+      const skipNear = !!(opts.keepPushrod && first && first.fromPushrod);
+      if (!skipNear) {
+        const aimed = jointNearClick(hits, clientX, clientY, beams, poles, joints, shelves, panels, legs, opts);
+        if (aimed) return asMeasureHit(aimed, opts);
+      }
+    }
+    return pickFromHits(hits, beams, poles, joints, shelves, panels, legs, {
+      preferBoard: preferBoard,
+      includeLeg: !!(opts && opts.includeLeg),
+      preferLeg: !!(opts && opts.preferLeg),
+      keepPushrod: !!(opts && opts.keepPushrod),
+    });
   }
 
-  function jointNearClick(hits, clientX, clientY, beams, poles, joints, shelves, panels, legs) {
+  function asMeasureHit(tagged, opts) {
+    if (!tagged) return tagged;
+    if (opts && opts.keepPushrod && tagged.fromPushrod) {
+      const out = Object.assign({}, tagged);
+      out.kind = "pushrod";
+      return out;
+    }
+    return tagged;
+  }
+
+  function jointNearClick(hits, clientX, clientY, beams, poles, joints, shelves, panels, legs, opts) {
     if (!hits || !hits.length || !window.THREE || !window.joints) return null;
     const jr = (typeof window.jointRadius === "number" ? window.jointRadius : 10) + 8;
     const pixel = 20;
@@ -135,8 +212,12 @@
     for (let i = 0; i < hits.length; i++) {
       const tagged = classifyHit(hits[i].object, beams, poles, joints, shelves, panels, legs);
       if (!tagged || tagged.kind !== "joint") continue;
-      const j = window.joints[tagged.index];
-      if (!j) continue;
+      if (opts && opts.keepPushrod && tagged.fromPushrod) continue;
+      const cad = window.joints[tagged.index];
+      if (!cad) continue;
+      const j = (window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function")
+        ? (window.v3ProductDraw.displayJoint(tagged.index) || cad)
+        : cad;
       if (hitY != null && Math.abs(hitY - j.y) > jr) continue;
       const s = worldToScreen(new window.THREE.Vector3(j.x, j.y, j.z));
       if (!s) continue;
@@ -163,20 +244,23 @@
       }
     }
     if (opts && opts.includeLeg) {
-      const d0 = hits[0].distance;
-      const slack = (typeof window.jointRadius === "number" ? window.jointRadius : 10) + 2;
-      for (let i = 0; i < hits.length; i++) {
-        if (hits[i].distance > d0 + slack) break;
-        const jointHit = classifyHit(hits[i].object, beams, poles, joints, shelves, panels, legs);
-        if (jointHit && jointHit.kind === "joint") {
-          if (hits[i].point) jointHit.point = hits[i].point;
-          return jointHit;
+      const nearest = classifyHit(hits[0].object, beams, poles, joints, shelves, panels, legs);
+      if (!(nearest && nearest.kind === "leg")) {
+        const d0 = hits[0].distance;
+        const slack = (typeof window.jointRadius === "number" ? window.jointRadius : 10) + 2;
+        for (let i = 0; i < hits.length; i++) {
+          if (hits[i].distance > d0 + slack) break;
+          const jointHit = classifyHit(hits[i].object, beams, poles, joints, shelves, panels, legs);
+          if (jointHit && jointHit.kind === "joint") {
+            if (hits[i].point) jointHit.point = hits[i].point;
+            return asMeasureHit(jointHit, opts);
+          }
         }
       }
     }
     const found = classifyHit(hits[0].object, beams, poles, joints, shelves, panels, legs);
     if (found && hits[0].point) found.point = hits[0].point;
-    return found;
+    return asMeasureHit(found, opts);
   }
 
   function worldToScreen(vec) {
@@ -248,8 +332,12 @@
     const joints = window.joints || [];
     const poles = window.poles || [];
     const beams = window.beams || [];
-    if (cmd === "rotate") return poles.length > 0;
-    if (cmd === "move") return joints.length > 0;
+    if (cmd === "rotate") {
+      return poles.length > 0 || !!(window.v3Structures && window.v3Structures.hasSelection && window.v3Structures.hasSelection());
+    }
+    if (cmd === "move") {
+      return joints.length > 0 || !!(window.v3Structures && window.v3Structures.hasSelection && window.v3Structures.hasSelection());
+    }
     if (cmd === "length") {
       const idx = window.__CR_ACTIVE_JOINT_INDEX__;
       return (typeof idx === "number" && idx >= 0) || beams.length + poles.length > 0;
@@ -283,6 +371,7 @@
     pickFromHits,
     jointNearClick,
     classifyHit,
+    asMeasureHit,
     findLegIndex,
     worldToScreen,
     wrapFn,

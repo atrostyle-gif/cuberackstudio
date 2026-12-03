@@ -325,9 +325,127 @@ if (mode === "iso") {
     return { u: j.x, v: j.z };
   }
 
+  function drawingJoints(payload) {
+    const world = payload && payload.worldJoints;
+    if (Array.isArray(world) && world.length) return world;
+    return (payload && payload.joints) || [];
+  }
+
   function projectPoints(payload, mode) {
-    const joints = payload.joints || [];
-    return joints.map((j) => projectJoint(j, mode));
+    const joints = drawingJoints(payload);
+    const pts = joints.map((j) => projectJoint(j, mode));
+    const box = payload && payload.preview && payload.preview.box;
+    if (box && box.min && box.max) {
+      const xs = [box.min.x, box.max.x];
+      const ys = [box.min.y, box.max.y];
+      const zs = [box.min.z, box.max.z];
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 2; j++) {
+          for (let k = 0; k < 2; k++) {
+            pts.push(projectJoint({ x: xs[i], y: ys[j], z: zs[k] }, mode));
+          }
+        }
+      }
+    }
+    const datums = resolveOverallDatums(payload);
+    if (datums && Number.isFinite(datums.x0) && Number.isFinite(datums.y0) && Number.isFinite(datums.z0)) {
+      const xs = [datums.x0, datums.x1];
+      const ys = [datums.y0, Number.isFinite(datums.y1Max) ? datums.y1Max : datums.y1];
+      const zs = [datums.z0, datums.z1];
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 2; j++) {
+          for (let k = 0; k < 2; k++) {
+            pts.push(projectJoint({ x: xs[i], y: ys[j], z: zs[k] }, mode));
+          }
+        }
+      }
+    }
+    return pts;
+  }
+
+  function resolveOverallDatums(payload) {
+    if (window.v3DrawingMath && typeof window.v3DrawingMath.overallDatums === "function") {
+      return window.v3DrawingMath.overallDatums(payload || {});
+    }
+    return (payload && payload.overallDatums) || null;
+  }
+
+  function pickLR(a, b) {
+    if (!a || !b) return { L: a || b, R: a || b };
+    return a.x <= b.x ? { L: a, R: b } : { L: b, R: a };
+  }
+
+  function pickTB(a, b) {
+    if (!a || !b) return { T: a || b, B: a || b };
+    return a.y <= b.y ? { T: a, B: b } : { T: b, B: a };
+  }
+
+  function overallDimCanvas(payload, mode, toCanvas3D) {
+    const datums = resolveOverallDatums(payload);
+    const dimKind = (mode === "back") ? "front"
+      : (mode === "left" || mode === "right" || mode === "side") ? "side"
+      : (mode === "bottom") ? "top"
+      : mode;
+    if (!datums || !Number.isFinite(datums.x0) || !Number.isFinite(datums.y0) || !Number.isFinite(datums.z0)
+        || !Number.isFinite(datums.x1) || !Number.isFinite(datums.y1) || !Number.isFinite(datums.z1)) {
+      return { dimKind: dimKind, ok: false };
+    }
+    const out = { dimKind: dimKind, ok: true, datums: datums };
+    if (dimKind === "top") {
+      const math = window.v3DrawingMath;
+      if (math && typeof math.planDimPaperAnchors === "function") {
+        const a = math.planDimPaperAnchors(datums, toCanvas3D);
+        out.pL = a.pL;
+        out.pR = a.pR;
+        out.pT = a.pT;
+        out.pB = a.pB;
+        out.pDTop = a.pDTop;
+        out.pDBottom = a.pDBottom;
+        return out;
+      }
+      const southA = toCanvas3D(datums.x0, datums.y0, datums.z1);
+      const southB = toCanvas3D(datums.x1, datums.y0, datums.z1);
+      const w = pickLR(southA, southB);
+      const rightX = Math.abs(w.R.x - southB.x) <= Math.abs(w.R.x - southA.x) ? datums.x1 : datums.x0;
+      const east = pickTB(toCanvas3D(rightX, datums.y0, datums.z0), toCanvas3D(rightX, datums.y0, datums.z1));
+      out.pL = w.L;
+      out.pR = w.R;
+      out.pT = east.T;
+      out.pB = { x: (w.L.x + w.R.x) * 0.5, y: w.L.y };
+      out.pDTop = east.T;
+      out.pDBottom = east.B;
+      return out;
+    }
+    if (dimKind === "front") {
+      const floorA = toCanvas3D(datums.x0, datums.y0, datums.cz);
+      const floorB = toCanvas3D(datums.x1, datums.y0, datums.cz);
+      const w = pickLR(floorA, floorB);
+      const rightX = Math.abs(w.R.x - floorB.x) <= Math.abs(w.R.x - floorA.x) ? datums.x1 : datums.x0;
+      const ht = pickTB(toCanvas3D(rightX, datums.y1, datums.cz), toCanvas3D(rightX, datums.y0, datums.cz));
+      out.pL = w.L;
+      out.pR = w.R;
+      out.pB = { x: (w.L.x + w.R.x) * 0.5, y: w.L.y };
+      out.pHTop = ht.T;
+      out.pHBottom = ht.B;
+      if (Number.isFinite(datums.y1Max) && Math.abs(datums.y1Max - datums.y1) > 0.05) {
+        out.pHMax = toCanvas3D(rightX, datums.y1Max, datums.cz);
+      }
+      return out;
+    }
+    const floorA = toCanvas3D(datums.cx, datums.y0, datums.z0);
+    const floorB = toCanvas3D(datums.cx, datums.y0, datums.z1);
+    const w = pickLR(floorA, floorB);
+    const rightZ = Math.abs(w.R.x - floorB.x) <= Math.abs(w.R.x - floorA.x) ? datums.z1 : datums.z0;
+    const ht = pickTB(toCanvas3D(datums.cx, datums.y1, rightZ), toCanvas3D(datums.cx, datums.y0, rightZ));
+    out.pL = w.L;
+    out.pR = w.R;
+    out.pB = { x: (w.L.x + w.R.x) * 0.5, y: w.L.y };
+    out.pHTop = ht.T;
+    out.pHBottom = ht.B;
+    if (Number.isFinite(datums.y1Max) && Math.abs(datums.y1Max - datums.y1) > 0.05) {
+      out.pHMax = toCanvas3D(datums.cx, datums.y1Max, rightZ);
+    }
+    return out;
   }
 
   function getBoundsUV(points) {
@@ -374,14 +492,17 @@ if (mode === "iso") {
   function drawDimLine(ctx2, x1, y1, x2, y2, label, opt) {
     ctx2.save();
     const hi = !!(opt && (opt.hover || opt.active));
-    ctx2.strokeStyle = hi ? "#2563eb" : "#111827";
-    ctx2.fillStyle = hi ? "#2563eb" : "#111827";
+    const dashed = !!(opt && opt.dashed);
+    ctx2.strokeStyle = hi ? "#2563eb" : (dashed ? "#64748b" : "#111827");
+    ctx2.fillStyle = hi ? "#2563eb" : (dashed ? "#64748b" : "#111827");
     ctx2.lineWidth = hi ? 2 : 1;
+    if (dashed) ctx2.setLineDash(opt.dash || [5, 4]);
 
     ctx2.beginPath();
     ctx2.moveTo(x1, y1);
     ctx2.lineTo(x2, y2);
     ctx2.stroke();
+    if (dashed) ctx2.setLineDash([]);
 
     const head = 6;
     const ang = Math.atan2(y2 - y1, x2 - x1);
@@ -405,8 +526,10 @@ if (mode === "iso") {
       ctx2.fill();
     }
 
-    arrow(x1, y1, ang);
-    arrow(x2, y2, ang + Math.PI);
+    if (!(opt && opt.noArrows)) {
+      arrow(x1, y1, ang);
+      arrow(x2, y2, ang + Math.PI);
+    }
 
     const mx = (x1 + x2) / 2;
     const my = (y1 + y2) / 2;
@@ -431,16 +554,18 @@ if (mode === "iso") {
     const pos = dimLabelPos(x1, y1, x2, y2, style, pxPerMm);
     const box = dimLabelBox(x1, y1, x2, y2, label, ctx2, style, pxPerMm);
 
-    if (isHorizontal) {
-      ctx2.textAlign = "center";
-      ctx2.textBaseline = side === "above" ? "bottom" : "top";
-      ctx2.fillText(label, pos.x, pos.y);
-    } else {
-      ctx2.translate(pos.x, pos.y);
-      ctx2.rotate(-Math.PI / 2);
-      ctx2.textAlign = "center";
-      ctx2.textBaseline = side === "left" ? "top" : "bottom";
-      ctx2.fillText(label, 0, 0);
+    if (label) {
+      if (isHorizontal) {
+        ctx2.textAlign = "center";
+        ctx2.textBaseline = side === "above" ? "bottom" : "top";
+        ctx2.fillText(label, pos.x, pos.y);
+      } else {
+        ctx2.translate(pos.x, pos.y);
+        ctx2.rotate(-Math.PI / 2);
+        ctx2.textAlign = "center";
+        ctx2.textBaseline = side === "left" ? "top" : "bottom";
+        ctx2.fillText(label, 0, 0);
+      }
     }
 
     ctx2.restore();
@@ -581,6 +706,8 @@ if (mode === "iso") {
           (typeof lg.lengthMm === "number" && lg.lengthMm > 0) ? lg.lengthMm :
           (typeof lg.length === "number" && lg.length > 0) ? lg.length :
           0;
+
+        if (lg.footKind === "leveling") continue;
 
         if (len <= 0) len = 13;
 
@@ -777,6 +904,73 @@ if (mode === "iso") {
           r: jointR,
         });
       });
+      const rodGroups = (payload.preview && payload.preview.groups) || [];
+      rodGroups.forEach(function (g) {
+        if (!g || !g.kind || g.kind.indexOf("pushrod") !== 0 || g.kind === "pushrodRange") return;
+        const n = g.count || 0;
+        const m = g.matrices;
+        if (!m) return;
+        for (let i = 0; i < n; i++) {
+          const x = m[i * 16 + 12];
+          const y = m[i * 16 + 13];
+          const z = m[i * 16 + 14];
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+          const hy = Math.hypot(m[i * 16 + 4], m[i * 16 + 5], m[i * 16 + 6]) / 2
+            || (g.kind === "pushrodPad" ? 1.6 : (g.kind === "pushrodHex" ? 1.3 : (g.kind === "pushrodNeck" ? 2.75 : 8)));
+          const sx = Math.hypot(m[i * 16 + 0], m[i * 16 + 1], m[i * 16 + 2]) || 1;
+          let radMm = 6.5;
+          if (g.kind === "pushrodPad") radMm = 16;
+          else if (g.kind === "pushrodNeck") radMm = 6.8;
+          else if (g.kind === "pushrodHex") radMm = 7.6;
+          const radPx = Math.max(1.6, radMm * sx * ppmZoom);
+          if ((mode === "top" || mode === "bottom") && (g.kind === "pushrodPad" || g.kind === "pushrodHex")) {
+            solids.push({
+              kind: "joint",
+              item: jointMat,
+              depth: depthW(x, y, z, mode) + 0.55,
+              a: toCanvas3D(x, y, z),
+              b: null,
+              r: radPx,
+            });
+          } else {
+            pushSeg("pole", jointMat, x, y - hy, z, x, y + hy, z, radPx);
+          }
+        }
+      });
+      const footSegs = [];
+      rodGroups.forEach(function (g) {
+        if (!g || (g.kind !== "footABase" && g.kind !== "footACone" && g.kind !== "footB")) return;
+        const n = g.count || 0;
+        const m = g.matrices;
+        if (!m) return;
+        const topRmm = g.kind === "footACone" ? 7.5 : 12.5;
+        const botRmm = 12.5;
+        const defH = g.kind === "footABase" ? 5 : (g.kind === "footACone" ? 12.5 : 15);
+        for (let i = 0; i < n; i++) {
+          const x = m[i * 16 + 12];
+          const y = m[i * 16 + 13];
+          const z = m[i * 16 + 14];
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+          const hy = Math.hypot(m[i * 16 + 4], m[i * 16 + 5], m[i * 16 + 6]) / 2 || (defH / 2);
+          if (mode === "top" || mode === "bottom") {
+            solids.push({
+              kind: "joint",
+              item: jointMat,
+              depth: depthW(x, y, z, mode) + 0.35,
+              a: toCanvas3D(x, y, z),
+              b: null,
+              r: Math.max(2.4, botRmm * ppmZoom),
+            });
+          } else {
+            footSegs.push({
+              a: { x: x, y: y + hy, z: z },
+              b: { x: x, y: y - hy, z: z },
+              topHalfPx: Math.max(1.4, (topRmm * ppmZoom)),
+              botHalfPx: Math.max(1.8, (botRmm * ppmZoom)),
+            });
+          }
+        }
+      });
       if (legSegs.length) {
         const legFill = cssColorForPart("leg", payload.legs && payload.legs[0], payload);
         ctx.save();
@@ -803,7 +997,102 @@ if (mode === "iso") {
         });
         ctx.restore();
       }
+      if (footSegs.length) {
+        const footFill = cssColorForPart("leg", payload.legs && payload.legs[0], payload);
+        ctx.save();
+        ctx.fillStyle = footFill;
+        ctx.strokeStyle = "#111827";
+        ctx.lineWidth = 0.8;
+        footSegs.forEach(function (seg) {
+          const pBase = toCanvas3D(seg.a.x, seg.a.y, seg.a.z);
+          const pTip = toCanvas3D(seg.b.x, seg.b.y, seg.b.z);
+          const dx = pTip.x - pBase.x;
+          const dy = pTip.y - pBase.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 0.001) return;
+          const px = -dy / len;
+          const py = dx / len;
+          const topHalf = seg.topHalfPx || topHalfPx;
+          const botHalf = seg.botHalfPx || botHalfPx;
+          ctx.beginPath();
+          ctx.moveTo(pBase.x + px * topHalf, pBase.y + py * topHalf);
+          ctx.lineTo(pBase.x - px * topHalf, pBase.y - py * topHalf);
+          ctx.lineTo(pTip.x - px * botHalf, pTip.y - py * botHalf);
+          ctx.lineTo(pTip.x + px * botHalf, pTip.y + py * botHalf);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+      const shelfPolys = [];
+      rodGroups.forEach(function (g) {
+        if (!g || g.kind !== "shelfBoard") return;
+        const n = g.count || 0;
+        const m = g.matrices;
+        if (!m) return;
+        const corners = [
+          [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5],
+          [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5],
+        ];
+        for (let i = 0; i < n; i++) {
+          const o = i * 16;
+          const pts2 = [];
+          let depthSum = 0;
+          let cx = 0;
+          let cy = 0;
+          let cz = 0;
+          for (let c = 0; c < corners.length; c++) {
+            const lx = corners[c][0];
+            const ly = corners[c][1];
+            const lz = corners[c][2];
+            const x = m[o] * lx + m[o + 4] * ly + m[o + 8] * lz + m[o + 12];
+            const y = m[o + 1] * lx + m[o + 5] * ly + m[o + 9] * lz + m[o + 13];
+            const z = m[o + 2] * lx + m[o + 6] * ly + m[o + 10] * lz + m[o + 14];
+            if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+            const p = toCanvas3D(x, y, z);
+            pts2.push(p);
+            depthSum += depthW(x, y, z, mode);
+            cx += x; cy += y; cz += z;
+          }
+          if (pts2.length < 3) continue;
+          // 単純凸包（Andrew）で投影ポリゴンを作る
+          const sorted = pts2.slice().sort(function (a, b) {
+            return (a.x - b.x) || (a.y - b.y);
+          });
+          function cross(o, a, b) {
+            return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+          }
+          const lower = [];
+          for (let i2 = 0; i2 < sorted.length; i2++) {
+            while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], sorted[i2]) <= 0) lower.pop();
+            lower.push(sorted[i2]);
+          }
+          const upper = [];
+          for (let i2 = sorted.length - 1; i2 >= 0; i2--) {
+            while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], sorted[i2]) <= 0) upper.pop();
+            upper.push(sorted[i2]);
+          }
+          upper.pop();
+          lower.pop();
+          const hull = lower.concat(upper);
+          if (hull.length < 3) continue;
+          const r = (g.colors && g.colors[i * 3] != null) ? g.colors[i * 3] : 0.83;
+          const gc = (g.colors && g.colors[i * 3 + 1] != null) ? g.colors[i * 3 + 1] : 0.65;
+          const b = (g.colors && g.colors[i * 3 + 2] != null) ? g.colors[i * 3 + 2] : 0.45;
+          const fill = "rgb(" + Math.round(r * 255) + "," + Math.round(gc * 255) + "," + Math.round(b * 255) + ")";
+          shelfPolys.push({
+            hull: hull,
+            depth: depthSum / pts2.length,
+            fill: fill,
+            cx: cx / pts2.length,
+            cy: cy / pts2.length,
+            cz: cz / pts2.length,
+          });
+        }
+      });
       solids.sort(function (a, b) { return a.depth - b.depth; });
+      shelfPolys.sort(function (a, b) { return a.depth - b.depth; });
       solids.forEach(function (s) {
         const fill = cssColorForPart(s.kind, s.item, payload);
         if (s.kind === "joint") {
@@ -818,6 +1107,35 @@ if (mode === "iso") {
         }
         drawCapsule(ctx, s.a.x, s.a.y, s.b.x, s.b.y, s.r, fill);
       });
+      if (shelfPolys.length) {
+        ctx.save();
+        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = "#5b4636";
+        shelfPolys.forEach(function (poly) {
+          const h = poly.hull;
+          ctx.beginPath();
+          ctx.moveTo(h[0].x, h[0].y);
+          for (let i = 1; i < h.length; i++) ctx.lineTo(h[i].x, h[i].y);
+          ctx.closePath();
+          ctx.fillStyle = poly.fill;
+          ctx.globalAlpha = 0.92;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+    }
+
+    // 部材は skipMembers で省略しても、寸法は独立レイヤーへ描く。
+    const hideDims = !!payload._hideDims;
+    const dimLayerCtx = (window.v3DrawingOrthoNav && typeof window.v3DrawingOrthoNav.beginDimLayer === "function")
+      ? window.v3DrawingOrthoNav.beginDimLayer(rect, hideDims, { titleBand: titleBand })
+      : null;
+    const dimTargets = [];
+    if (!hideDims) {
+      if (dimLayerCtx) dimTargets.push(dimLayerCtx);
+      else dimTargets.push(ctx);
     }
 
     const dimKind = (mode === "back") ? "front"
@@ -1051,65 +1369,30 @@ if (mode === "iso") {
         Dmm = Hmm;
       }
 
-      const pL = toCanvasUV(minU, (minV + maxV) / 2);
-      const pR = toCanvasUV(maxU, (minV + maxV) / 2);
-      const pT = toCanvasUV((minU + maxU) / 2, minV);
-      const pB = toCanvasUV((minU + maxU) / 2, maxV);
-
-      // スケールに応じてオフセットを調整（denomが大きいほどオフセットも大きく）
-      // ただし、マルチビューの場合は各ビューが小さいので、オフセットを小さくする
-      // 1:1の時は8px、1:2の時は16px、1:5の時は40pxなど
-      // マルチビューの場合はさらに小さく（約半分）
       const isMultiView = viewKeyForScale && viewKeyForScale.startsWith("multi_");
       const ppmZ = pxPerMmReal * camZoom;
       const offMm = Math.max(isMultiView ? 22 : 32, dimScreenTol() * 2.2 / Math.max(0.2, ppmZ));
       const defaultOffMm = offMm;
 
-      // 高さ方向の寸法線は、LEGの底面からTCの上面までを正確に表示
-      // Hmmは外寸（LEGの底面からTCの上面まで）なので、実際の3D座標から計算
-      let pHTop = pT; // デフォルトはpT
-      let pHBottom = pB; // デフォルトはpB
-      
-      if (typeof Hmm !== "undefined" && Hmm > 0 && (dimKind === "front" || dimKind === "side")) {
-        // 実際の3D座標から、LEGの底面とTCの上面を計算
-        const joints = payload.joints || [];
-        if (joints.length > 0) {
-          // minYとmaxYを取得
-          let minY3D = Infinity;
-          let maxY3D = -Infinity;
-          let centerX = 0;
-          let centerZ = 0;
-          joints.forEach(j => {
-            if (j && typeof j.y === "number") {
-              if (j.y < minY3D) minY3D = j.y;
-              if (j.y > maxY3D) maxY3D = j.y;
-            }
-            if (j && typeof j.x === "number") centerX += j.x;
-            if (j && typeof j.z === "number") centerZ += j.z;
-          });
-          centerX /= joints.length;
-          centerZ /= joints.length;
-          
-          const floorFn = window.getFloorYFromBottomJointMm;
-          const topFn = window.getTopOuterYFromJointMm;
-          const bottomY = typeof floorFn === "function"
-            ? floorFn(minY3D)
-            : minY3D - ((typeof window.getFloorToBottomJbCenterMm === "function") ? window.getFloorToBottomJbCenterMm() : 22);
-          const topY = typeof topFn === "function"
-            ? topFn(maxY3D, true)
-            : maxY3D + 9.1 + ((typeof window.getTopCapHeightMm === "function") ? window.getTopCapHeightMm() : 2.2);
-          
-          // 3D座標を投影
-          const pBottom3D = toCanvas3D(centerX, bottomY, centerZ);
-          const pTop3D = toCanvas3D(centerX, topY, centerZ);
-          
-          // front/sideモードでは、Y座標がV座標に対応
-          if (dimKind === "front" || dimKind === "side") {
-            pHBottom = { x: pBottom3D.x, y: pBottom3D.y };
-            pHTop = { x: pTop3D.x, y: pTop3D.y };
-          }
-        }
+      const dimAnchors = overallDimCanvas(payload, mode, toCanvas3D);
+      let pL = toCanvasUV(minU, (minV + maxV) / 2);
+      let pR = toCanvasUV(maxU, (minV + maxV) / 2);
+      let pT = toCanvasUV((minU + maxU) / 2, minV);
+      let pB = toCanvasUV((minU + maxU) / 2, maxV);
+      let pHTop = pT;
+      let pHBottom = pB;
+      let pHMax = null;
+      if (dimAnchors && dimAnchors.ok) {
+        if (dimAnchors.pL) pL = dimAnchors.pL;
+        if (dimAnchors.pR) pR = dimAnchors.pR;
+        if (dimAnchors.pT) pT = dimAnchors.pT;
+        if (dimAnchors.pB) pB = dimAnchors.pB;
+        if (dimAnchors.pHTop) pHTop = dimAnchors.pHTop;
+        if (dimAnchors.pHBottom) pHBottom = dimAnchors.pHBottom;
+        if (dimAnchors.pHMax) pHMax = dimAnchors.pHMax;
       }
+      const pDTop = (dimAnchors && dimAnchors.pDTop) || pT;
+      const pDBottom = (dimAnchors && dimAnchors.pDBottom) || pB;
 
       const widthKey = `${viewKeyForScale}_width`;
       const depthKey = `${viewKeyForScale}_depth`;
@@ -1152,44 +1435,112 @@ if (mode === "iso") {
       }
 
       function drawExt(ax, ay, bx, by, opt) {
-        ctx.save();
-        ctx.strokeStyle = opt && (opt.hover || opt.active) ? "#93c5fd" : "#94a3b8";
-        ctx.lineWidth = 0.8;
-        ctx.setLineDash([3, 2]);
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
-        ctx.restore();
+        dimTargets.forEach(function (c) {
+          c.save();
+          c.strokeStyle = opt && (opt.hover || opt.active) ? "#93c5fd" : "#94a3b8";
+          c.lineWidth = 0.8;
+          c.setLineDash([3, 2]);
+          c.beginPath();
+          c.moveTo(ax, ay);
+          c.lineTo(bx, by);
+          c.stroke();
+          c.restore();
+        });
+      }
+      function strokeDim(x1, y1, x2, y2, label, opt) {
+        dimTargets.forEach(function (c) {
+          drawDimLine(c, x1, y1, x2, y2, label, opt);
+        });
       }
 
-      if (!payload._hideDims) {
+      if (dimTargets.length) {
         if (dimKind === "top") {
           drawExt(pL.x, pB.y, pL.x, dimLineBottomY, dimOpt(widthKey));
           drawExt(pR.x, pB.y, pR.x, dimLineBottomY, dimOpt(widthKey));
-          drawDimLine(ctx, pL.x, dimLineBottomY, pR.x, dimLineBottomY, `W ${fmtMm(Wmm)} mm`, dimOpt(widthKey));
-          drawExt(pR.x, pT.y, dimLineRightX, pT.y, dimOpt(depthKey));
-          drawExt(pR.x, pB.y, dimLineRightX, pB.y, dimOpt(depthKey));
-          drawDimLine(ctx, dimLineRightX, pT.y, dimLineRightX, pB.y, `D ${fmtMm(Dmm)} mm`, dimOpt(depthKey));
+          strokeDim(pL.x, dimLineBottomY, pR.x, dimLineBottomY, `W ${fmtMm(Wmm)} mm`, dimOpt(widthKey));
+          drawExt(pR.x, pDTop.y, dimLineRightX, pDTop.y, dimOpt(depthKey));
+          drawExt(pR.x, pDBottom.y, dimLineRightX, pDBottom.y, dimOpt(depthKey));
+          strokeDim(dimLineRightX, pDTop.y, dimLineRightX, pDBottom.y, `D ${fmtMm(Dmm)} mm`, dimOpt(depthKey));
         }
 
         if (dimKind === "front") {
           drawExt(pL.x, pB.y, pL.x, dimLineBottomY, dimOpt(widthKey));
           drawExt(pR.x, pB.y, pR.x, dimLineBottomY, dimOpt(widthKey));
-          drawDimLine(ctx, pL.x, dimLineBottomY, pR.x, dimLineBottomY, `W ${fmtMm(Wmm)} mm`, dimOpt(widthKey));
+          strokeDim(pL.x, dimLineBottomY, pR.x, dimLineBottomY, `W ${fmtMm(Wmm)} mm`, dimOpt(widthKey));
           drawExt(pR.x, pHTop.y, dimLineHeightX, pHTop.y, dimOpt(heightKey));
           drawExt(pR.x, pHBottom.y, dimLineHeightX, pHBottom.y, dimOpt(heightKey));
-          drawDimLine(ctx, dimLineHeightX, pHTop.y, dimLineHeightX, pHBottom.y, `H ${Hlabel || fmtMm(Hmm)} mm`, dimOpt(heightKey));
+          strokeDim(dimLineHeightX, pHTop.y, dimLineHeightX, pHBottom.y, `H ${Hlabel || fmtMm(Hmm)} mm`, dimOpt(heightKey));
+          if (pHMax && Math.hypot(pHMax.x - pHTop.x, pHMax.y - pHTop.y) > 2) {
+            drawExt(pR.x, pHMax.y, dimLineHeightX, pHMax.y, dimOpt(heightKey));
+            strokeDim(dimLineHeightX, pHTop.y, dimLineHeightX, pHMax.y, "", {
+              dashed: true,
+              noArrows: false,
+              style: dimOpt(heightKey).style,
+              pxPerMmPaper: PX_PER_MM_PAPER,
+            });
+          }
         }
 
         if (dimKind === "side") {
           drawExt(pL.x, pB.y, pL.x, dimLineBottomY, dimOpt(widthKey));
           drawExt(pR.x, pB.y, pR.x, dimLineBottomY, dimOpt(widthKey));
-          drawDimLine(ctx, pL.x, dimLineBottomY, pR.x, dimLineBottomY, `D ${fmtMm(Dmm)} mm`, dimOpt(widthKey));
+          strokeDim(pL.x, dimLineBottomY, pR.x, dimLineBottomY, `D ${fmtMm(Dmm)} mm`, dimOpt(widthKey));
           drawExt(pR.x, pHTop.y, dimLineHeightX, pHTop.y, dimOpt(heightKey));
           drawExt(pR.x, pHBottom.y, dimLineHeightX, pHBottom.y, dimOpt(heightKey));
-          drawDimLine(ctx, dimLineHeightX, pHTop.y, dimLineHeightX, pHBottom.y, `H ${Hlabel || fmtMm(Hmm)} mm`, dimOpt(heightKey));
+          strokeDim(dimLineHeightX, pHTop.y, dimLineHeightX, pHBottom.y, `H ${Hlabel || fmtMm(Hmm)} mm`, dimOpt(heightKey));
+          if (pHMax && Math.hypot(pHMax.x - pHTop.x, pHMax.y - pHTop.y) > 2) {
+            drawExt(pR.x, pHMax.y, dimLineHeightX, pHMax.y, dimOpt(heightKey));
+            strokeDim(dimLineHeightX, pHTop.y, dimLineHeightX, pHMax.y, "", {
+              dashed: true,
+              noArrows: false,
+              style: dimOpt(heightKey).style,
+              pxPerMmPaper: PX_PER_MM_PAPER,
+            });
+          }
         }
+
+        function measureAxisVisible(axis) {
+          if (axis === "y") return dimKind === "front" || dimKind === "side";
+          if (axis === "x") return dimKind === "front" || dimKind === "top";
+          if (axis === "z") return dimKind === "side" || dimKind === "top";
+          return false;
+        }
+        const savedMeasures = payload.measures || [];
+        savedMeasures.forEach(function (m, idx) {
+          if (!m || m.visible === false) return;
+          const g = m.geom;
+          if (!g || !g.a || !g.b) return;
+          const axis = g.axis || m.threeAxis;
+          if (!measureAxisVisible(axis)) return;
+          const pa = toCanvas3D(g.a.x, g.a.y, g.a.z);
+          const pb = toCanvas3D(g.b.x, g.b.y, g.b.z);
+          let label = m.text || "";
+          if (!label) {
+            const mmOnly = (m.ranging && Number.isFinite(m.mmMin) && Number.isFinite(m.mmMax)
+              ? (m.mmMin.toFixed(1) + " ～ " + m.mmMax.toFixed(1) + " mm")
+              : (Number.isFinite(m.mm) ? (fmtMm(m.mm) + " mm") : ""));
+            const abbr = m.kind === "芯々" ? "CNT" : (m.kind === "内々" ? "INS" : (m.kind === "外々" ? "OUT" : ""));
+            const axis = (m.userAxis || "").toString().toUpperCase();
+            label = (abbr ? abbr + " " : "") + mmOnly
+              + ((axis === "X" || axis === "Y" || axis === "Z") ? (" [" + axis + "]") : "");
+          }
+          const key = (viewKeyForScale || dimKind) + "_saved_" + (m.id || idx);
+          const opt = dimOpt(key, Math.abs(pb.x - pa.x) >= Math.abs(pb.y - pa.y), axis === "y" ? "height" : "width");
+          strokeDim(pa.x, pa.y, pb.x, pb.y, label, opt);
+          if (m.ranging && g.bMax) {
+            const pMax = toCanvas3D(g.bMax.x, g.bMax.y, g.bMax.z);
+            const dx = pMax.x - pb.x;
+            const dy = pMax.y - pb.y;
+            if (Math.hypot(dx, dy) > 2) {
+              strokeDim(pb.x, pb.y, pMax.x, pMax.y, "", {
+                dashed: true,
+                noArrows: false,
+                style: opt.style,
+                pxPerMmPaper: PX_PER_MM_PAPER,
+              });
+            }
+          }
+        });
       }
     }
     ctx.restore();
@@ -1278,9 +1629,87 @@ if (mode === "iso") {
   // =========================================================
   // postMessage receive
   // =========================================================
-  function ingestPayload(payload) {
+  const HANDOFF = window.v3DrawingHandoff || null;
+  let appliedGeneratedAt = 0;
+  let appliedRequestId = "";
+  let waitTimer = null;
+
+  function urlRequestId() {
+    try {
+      return new URLSearchParams(window.location.search).get("req") || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function setGate(msg, isError) {
+    let el = document.getElementById("draw-data-gate");
+    const host = document.getElementById("draw-fit") || document.getElementById("draw-stage") || document.getElementById("sheet") || document.body;
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "draw-data-gate";
+      el.setAttribute("role", "status");
+      el.style.cssText = "position:absolute;inset:0;align-items:center;justify-content:center;z-index:40;padding:28px;text-align:center;font:16px/1.55 system-ui,'Segoe UI','Hiragino Sans',sans-serif;color:#e2e8f0;";
+    }
+    if (host) {
+      if (window.getComputedStyle(host).position === "static") host.style.position = "relative";
+      if (el.parentNode !== host) host.appendChild(el);
+    }
+    if (!msg) {
+      el.hidden = true;
+      el.classList.remove("is-on");
+      el.style.display = "none";
+      el.style.pointerEvents = "none";
+      el.style.background = "transparent";
+      el.textContent = "";
+      return;
+    }
+    el.hidden = false;
+    el.classList.add("is-on");
+    el.style.display = "flex";
+    el.style.pointerEvents = "auto";
+    el.textContent = msg;
+    el.style.background = isError ? "rgba(127,29,29,.9)" : "rgba(15,23,42,.82)";
+  }
+
+  function ackApplied(requestId) {
+    const msg = { type: "CUBERACK_DRAWING_APPLIED", requestId: requestId || appliedRequestId };
+    try {
+      if (window.opener && !window.opener.closed) window.opener.postMessage(msg, "*");
+    } catch (e) {}
+  }
+
+  function ingestPayload(payload, envelope, opts) {
     if (!payload || typeof payload !== "object") {
       setStatus("data received but payload is invalid");
+      return false;
+    }
+    const gen = HANDOFF && typeof HANDOFF.generatedAtOf === "function"
+      ? HANDOFF.generatedAtOf(payload, envelope)
+      : Number((envelope && envelope.generatedAt) || payload.generatedAt || (payload.meta && payload.meta.generatedAt) || 0);
+    const req = HANDOFF && typeof HANDOFF.requestIdOf === "function"
+      ? HANDOFF.requestIdOf(payload, envelope)
+      : String((envelope && envelope.requestId) || payload.requestId || (payload.meta && payload.meta.requestId) || "");
+    const urlReq = urlRequestId();
+    const fromOpener = !!(opts && opts.fromOpener);
+    if (urlReq && req && req !== urlReq) {
+      if (!fromOpener) {
+        setStatus("ignored mismatched drawing request");
+        return false;
+      }
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set("req", req);
+        window.history.replaceState({}, "", u.toString());
+      } catch (eHist) {}
+    }
+    if (HANDOFF && typeof HANDOFF.isNewerThan === "function") {
+      if (!HANDOFF.isNewerThan(gen, appliedGeneratedAt)) {
+        setStatus("ignored stale drawing payload");
+        return false;
+      }
+    } else if (appliedGeneratedAt && gen && gen < appliedGeneratedAt) {
+      setStatus("ignored stale drawing payload");
       return false;
     }
     lastPayload = {
@@ -1295,17 +1724,29 @@ if (mode === "iso") {
       captures: payload.captures && typeof payload.captures === "object" ? payload.captures : {},
       preview: payload.preview && typeof payload.preview === "object" ? payload.preview : null,
       colorChartOn: !!payload.colorChartOn,
+      measures: Array.isArray(payload.measures) ? payload.measures : [],
+      worldJoints: Array.isArray(payload.worldJoints) ? payload.worldJoints : [],
+      overallDatums: payload.overallDatums && typeof payload.overallDatums === "object" ? payload.overallDatums : null,
       drawingDocument: payload.drawingDocument || (lastPayload && lastPayload.drawingDocument) || null,
       _orthoSlots: payload._orthoSlots || (lastPayload && lastPayload._orthoSlots) || null,
       _isoViews: payload._isoViews || (lastPayload && lastPayload._isoViews) || null,
       _dimOffsets: payload._dimOffsets || (lastPayload && lastPayload._dimOffsets) || null,
       _dimStyles: payload._dimStyles || (lastPayload && lastPayload._dimStyles) || null,
+      requestId: req,
+      generatedAt: gen,
     };
+    if (gen) appliedGeneratedAt = gen;
+    if (req) appliedRequestId = req;
+    if (waitTimer) {
+      clearTimeout(waitTimer);
+      waitTimer = null;
+    }
     if (window.v3DrawingSheet && typeof window.v3DrawingSheet.fillFromPayload === "function") {
       window.v3DrawingSheet.fillFromPayload(lastPayload);
     }
     restoreDimOffsets(lastPayload);
     setStatus(`data received (joints=${lastPayload.joints.length})`);
+    setGate("");
     if (window.v3DrawingPreview && lastPayload.preview) {
       window.v3DrawingPreview.setSnapshot(lastPayload.preview);
     }
@@ -1317,6 +1758,13 @@ if (mode === "iso") {
       window.v3DrawingSheet.syncColorChart(lastPayload);
     }
     renderAll(lastPayload);
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { ackApplied(req); });
+      });
+    } else {
+      ackApplied(req);
+    }
     return true;
   }
 
@@ -1335,12 +1783,21 @@ if (mode === "iso") {
     if (!msg || typeof msg !== "object") return;
 
     if (msg.type === "CUBERACK_DRAWING_DATA") {
-      ingestPayload(msg.payload);
+      const env = HANDOFF && typeof HANDOFF.parseEnvelope === "function"
+        ? HANDOFF.parseEnvelope({
+            requestId: msg.requestId,
+            generatedAt: msg.generatedAt,
+            payload: msg.payload,
+          })
+        : { requestId: msg.requestId, generatedAt: msg.generatedAt, payload: msg.payload };
+      ingestPayload(msg.payload, env, { fromOpener: !!(window.opener && !window.opener.closed) });
     }
     if (msg.type === "CUBERACK_DRAWING_SNAPSHOT" && msg.preview && lastPayload) {
       lastPayload.preview = msg.preview;
       lastPayload.colorChartOn = !!msg.colorChartOn;
       if (msg.overall && typeof msg.overall === "object") lastPayload.overall = msg.overall;
+      if (msg.overallDatums && typeof msg.overallDatums === "object") lastPayload.overallDatums = msg.overallDatums;
+      if (Array.isArray(msg.worldJoints)) lastPayload.worldJoints = msg.worldJoints;
       if (msg.dims && typeof msg.dims === "object") lastPayload.dims = msg.dims;
       if (window.v3DrawingPreview) window.v3DrawingPreview.setSnapshot(msg.preview);
       if (window.v3DrawingSheet && typeof window.v3DrawingSheet.syncColorChart === "function") {
@@ -1350,10 +1807,48 @@ if (mode === "iso") {
     }
   });
 
+  function startWaitingForCad() {
+    const urlReq = urlRequestId();
+    const hasOpener = !!(window.opener && !window.opener.closed);
+    setGate(urlReq || hasOpener
+      ? "CADからの最新図面データを待っています。古い図面は表示しません。"
+      : "CADの「図面を開く」から起動してください。保存済みの古い図面は自動表示しません。", !urlReq && !hasOpener);
+    setStatus(urlReq || hasOpener ? "waiting for CAD drawing data" : "waiting (open from CAD)");
+    if (waitTimer) clearTimeout(waitTimer);
+    waitTimer = setTimeout(function () {
+      if (lastPayload) return;
+      setGate("最新の図面データを取得できませんでした。CADの「図面を開く」をもう一度押してください。古い図面は表示していません。", true);
+      setStatus("latest drawing data unavailable");
+    }, 8000);
+  }
+
   try {
-    const raw = localStorage.getItem("__cr_drawing_payload");
-    if (raw) ingestPayload(JSON.parse(raw));
-  } catch (e) {}
+    const reloadCh = new BroadcastChannel("cuberack-drawing");
+    reloadCh.addEventListener("message", function (ev) {
+      const msg = ev.data;
+      if (!msg || msg.type !== "CUBERACK_DRAWING_RELOAD") return;
+      const incoming = msg.requestId ? String(msg.requestId) : "";
+      if (!incoming || incoming === urlRequestId()) return;
+      if (!msg.url) return;
+      try { window.location.replace(msg.url); } catch (eRel) {}
+    });
+  } catch (eCh) {}
+
+  (function bootFromHandoff() {
+    const urlReq = urlRequestId();
+    const hasOpener = !!(window.opener && !window.opener.closed);
+    const env = HANDOFF && typeof HANDOFF.readHandoff === "function"
+      ? HANDOFF.readHandoff(window.localStorage)
+      : null;
+    const accept = HANDOFF && typeof HANDOFF.shouldAcceptHandoff === "function"
+      ? HANDOFF.shouldAcceptHandoff(env, { urlRequestId: urlReq, hasOpener: hasOpener, now: Date.now() })
+      : false;
+    if (accept && env && env.payload) {
+      ingestPayload(env.payload, env);
+      return;
+    }
+    startWaitingForCad();
+  })();
 
   // =========================================================
   // 寸法線ドラッグ機能
@@ -1492,11 +1987,29 @@ if (mode === "iso") {
           y: cy + (v - cvv - camPanV) * ppmZ,
         };
       }
-      
-      const pL = toCanvasUV(minU, (minV + maxV) / 2);
-      const pR = toCanvasUV(maxU, (minV + maxV) / 2);
-      const pT = toCanvasUV((minU + maxU) / 2, minV);
-      const pB = toCanvasUV((minU + maxU) / 2, maxV);
+      function toCanvas3DHit(x, y, z) {
+        const p = projectJoint({ x: x, y: y, z: z }, view.mode);
+        if (!p) return { x: cx, y: cy };
+        return toCanvasUV(p.u, p.v);
+      }
+
+      const dimAnchorsHit = overallDimCanvas(payload, view.mode, toCanvas3DHit);
+      let pL = toCanvasUV(minU, (minV + maxV) / 2);
+      let pR = toCanvasUV(maxU, (minV + maxV) / 2);
+      let pT = toCanvasUV((minU + maxU) / 2, minV);
+      let pB = toCanvasUV((minU + maxU) / 2, maxV);
+      let pHTop = pT;
+      let pHBottom = pB;
+      if (dimAnchorsHit && dimAnchorsHit.ok) {
+        if (dimAnchorsHit.pL) pL = dimAnchorsHit.pL;
+        if (dimAnchorsHit.pR) pR = dimAnchorsHit.pR;
+        if (dimAnchorsHit.pT) pT = dimAnchorsHit.pT;
+        if (dimAnchorsHit.pB) pB = dimAnchorsHit.pB;
+        if (dimAnchorsHit.pHTop) pHTop = dimAnchorsHit.pHTop;
+        if (dimAnchorsHit.pHBottom) pHBottom = dimAnchorsHit.pHBottom;
+      }
+      const pDTop = (dimAnchorsHit && dimAnchorsHit.pDTop) || pT;
+      const pDBottom = (dimAnchorsHit && dimAnchorsHit.pDBottom) || pB;
       
       const isMultiView = view.viewKey && view.viewKey.startsWith("multi_");
       const defaultOffMm = Math.max(isMultiView ? 22 : 32, dimScreenTol() * 2.2 / Math.max(0.2, ppmZ));
@@ -1539,11 +2052,7 @@ if (mode === "iso") {
       // 奥行/高さの寸法線（垂直）- 検出範囲を広げる（ラベル部分も含む）
       if (dimKind === "top") {
         const lineX = dimLineRightX;
-        const lineMinY = Math.min(pT.y, pB.y) - 30;
-        const lineMaxY = Math.max(pT.y, pB.y) + 30;
-        
-        // TOPビューの奥行方向も縦方向の許容範囲を使用
-        consider(lineX, pT.y, lineX, pB.y, {
+        consider(lineX, pDTop.y, lineX, pDBottom.y, {
           viewKey: view.viewKey,
           direction: "depth",
           offsetMm: offsetMmOf(depthKey),
@@ -1551,56 +2060,8 @@ if (mode === "iso") {
           isHorizontal: false,
         }, screenTol, "D");
       } else if (dimKind === "front" || dimKind === "side") {
-        // 高さ方向の寸法線を検出
-        // pHTopとpHBottomを計算（LEGの底面とTCの上面）
-        const joints = payload.joints || [];
-        if (joints.length > 0) {
-          let minY3D = Infinity;
-          let maxY3D = -Infinity;
-          let centerX = 0;
-          let centerZ = 0;
-          joints.forEach(j => {
-            if (j && typeof j.y === "number") {
-              if (j.y < minY3D) minY3D = j.y;
-              if (j.y > maxY3D) maxY3D = j.y;
-            }
-            if (j && typeof j.x === "number") centerX += j.x;
-            if (j && typeof j.z === "number") centerZ += j.z;
-          });
-          centerX /= joints.length;
-          centerZ /= joints.length;
-          const floorFn = window.getFloorYFromBottomJointMm;
-          const topFn = window.getTopOuterYFromJointMm;
-          const bottomY = typeof floorFn === "function"
-            ? floorFn(minY3D)
-            : minY3D - ((typeof window.getFloorToBottomJbCenterMm === "function") ? window.getFloorToBottomJbCenterMm() : 22);
-          const topY = typeof topFn === "function"
-            ? topFn(maxY3D, true)
-            : maxY3D + 9.1 + ((typeof window.getTopCapHeightMm === "function") ? window.getTopCapHeightMm() : 2.2);
-          
-          // 3D座標を投影（drawViewと同じロジックを使用）
-          function projectJointForHit(j) {
-            return projectJoint(j, view.mode === "side" ? "right" : view.mode);
-          }
-          
-          function toCanvas3D(x, y, z) {
-            const p = projectJointForHit({ x, y, z });
-            if (!p) return { x: cx, y: cy };
-            return toCanvasUV(p.u, p.v);
-          }
-          
-          const pBottom3D = toCanvas3D(centerX, bottomY, centerZ);
-          const pTop3D = toCanvas3D(centerX, topY, centerZ);
-          const pHBottom = { x: pBottom3D.x, y: pBottom3D.y };
-          const pHTop = { x: pTop3D.x, y: pTop3D.y };
-          
-          // 線分だけでなく、線分の両端から少し外側も検出範囲に含める
-          // 縦方向の寸法線は検出範囲を広げる
+        if (pHTop && pHBottom) {
           const lineX = dimLineHeightX;
-          const lineMinY = Math.min(pHTop.y, pHBottom.y) - 30;
-          const lineMaxY = Math.max(pHTop.y, pHBottom.y) + 30;
-          
-          // 縦方向の寸法線はX方向の許容範囲を広げる
           consider(lineX, pHTop.y, lineX, pHBottom.y, {
             viewKey: view.viewKey,
             direction: "height",
@@ -1754,7 +2215,7 @@ if (mode === "iso") {
     const uv = { minU: metrics.minU, maxU: metrics.maxU, minV: metrics.minV, maxV: metrics.maxV };
     const ppm = metrics.pxPerMmReal;
     const frame = m.orthoFrame(st, p.preview && p.preview.box, rect, ppm, uv);
-    const joints = p.joints || [];
+    const joints = drawingJoints(p);
     let maxJ = null;
     let maxU = -Infinity;
     let minJ = null;
@@ -1786,7 +2247,11 @@ if (mode === "iso") {
   };
 
   window.__CR_hitDimLine = function (mouseX, mouseY, payload) {
-    return findDimLineAtPoint(mouseX, mouseY, payload || lastPayload);
+    try {
+      return findDimLineAtPoint(mouseX, mouseY, payload || lastPayload);
+    } catch (eHit) {
+      return null;
+    }
   };
 
   window.__CR_beginDimDrag = function (hit, mouseX, mouseY) {
@@ -1868,7 +2333,12 @@ if (mode === "iso") {
   };
 
   window.__CR_hoverDimLine = function (mouseX, mouseY, payload) {
-    const hit = findDimLineAtPoint(mouseX, mouseY, payload || lastPayload);
+    let hit = null;
+    try {
+      hit = findDimLineAtPoint(mouseX, mouseY, payload || lastPayload);
+    } catch (eHover) {
+      hit = null;
+    }
     const nextHover = hit ? getDimLineKey(hit.viewKey, hit.direction) : null;
     if (nextHover !== dimHoverKey) {
       dimHoverKey = nextHover;
@@ -1893,9 +2363,9 @@ if (mode === "iso") {
   try {
     if (window.opener && !window.opener.closed) {
       window.opener.postMessage({ type: "CUBERACK_DRAWING_READY" }, "*");
-      if (!lastPayload) setStatus("ready (notified opener)");
+      if (!lastPayload && !waitTimer) setStatus("ready (notified opener)");
     } else {
-      if (!lastPayload) setStatus("ready (no opener)");
+      if (!lastPayload && !waitTimer) setStatus("ready (no opener)");
     }
   } catch (e) {
     setStatus("ready (opener notify failed)");

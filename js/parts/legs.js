@@ -51,9 +51,12 @@ function disposeLegMesh(leg) {
 }
 
 // 脚メッシュ作成
-function createLegMeshForJointIndex(jointIndex) {
+function createLegMeshForJointIndex(jointIndex, opts) {
   const j = joints[jointIndex];
   if (!j) return null;
+  if (window.v3LevelingFoot && window.v3LevelingFoot.isLeveling(opts)) {
+    return window.v3LevelingFoot.createMesh(jointIndex, opts);
+  }
 
   const group = new THREE.Group();
 
@@ -102,6 +105,10 @@ function resolveLegJointIndex(leg) {
 
 function getLegMeshBounds(leg) {
   if (!leg) return null;
+  if (window.v3LevelingFoot && window.v3LevelingFoot.isLeveling(leg) && typeof window.v3LevelingFoot.bounds === "function") {
+    const box = window.v3LevelingFoot.bounds(leg);
+    if (box) return box;
+  }
   const mesh = leg.mesh;
   let x;
   let y;
@@ -135,6 +142,10 @@ function getLegMeshBounds(leg) {
 
 function placeLegMeshAtJoint(leg, jointIndex) {
   if (!leg || !leg.mesh) return;
+  if (window.v3LevelingFoot && (window.v3LevelingFoot.isLeveling(leg) || (leg.mesh.userData && leg.mesh.userData.v3Leveling))) {
+    window.v3LevelingFoot.placeAtJoint(leg, jointIndex);
+    return;
+  }
   const j = joints[jointIndex];
   if (!j) return;
   const offsetY = LEG_TOTAL_HEIGHT / 2 + verticalJbHalfMm();
@@ -222,7 +233,7 @@ function syncLegConnectionsAfterJointPack() {
     if (j && typeof j.id === "string") leg.jointId = j.id;
     leg.jointIndex = idx;
     if (!leg.mesh) {
-      const mesh = createLegMeshForJointIndex(idx);
+      const mesh = createLegMeshForJointIndex(idx, leg);
       if (mesh) {
         if (typeof applyMaterialColorToMesh === "function") {
           applyMaterialColorToMesh(mesh, normalizeMaterial(leg.material));
@@ -330,7 +341,10 @@ function showLegPreview(jointIndex) {
   group.add(cone);
 
   const offsetY = LEG_TOTAL_HEIGHT / 2 + verticalJbHalfMm();
-    group.position.set(j.x, j.y - offsetY, j.z);
+  const w = (window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function")
+    ? (window.v3ProductDraw.displayJoint(jointIndex) || j)
+    : j;
+  group.position.set(w.x, w.y - offsetY, w.z);
 
   rackGroup.add(group);              // ★
   window.previewLegMesh = group;

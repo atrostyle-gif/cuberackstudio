@@ -3,6 +3,10 @@
 .netlify
 _drawing_samples
 _v3_phase11_test_data
+_local_backup
+_backup
+_verify
+20261203-shelf-drawing
 __LATEST__README.txt
 tests
 *.BACKUP.js

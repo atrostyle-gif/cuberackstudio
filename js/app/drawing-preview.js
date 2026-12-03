@@ -45,21 +45,49 @@
     return Math.min(1.5, window.devicePixelRatio || 1);
   }
 
-  function geomOf(kind, THREE) {
+  function geomOf(kind, THREE, hint) {
+    hint = hint || {};
+    if (kind === "capShell") {
+      return new THREE.SphereGeometry(
+        hint.r || 9.29,
+        hint.w || 16,
+        hint.h || 8,
+        0,
+        Math.PI * 2,
+        0,
+        hint.theta || 0.775
+      );
+    }
+    if (kind === "capSeam") {
+      return new THREE.TorusGeometry(hint.major || 6.5, hint.tube || 0.22, 6, 20);
+    }
+    if (kind === "capGroove") {
+      return new THREE.BoxGeometry(hint.lx || 8.4, hint.ly || 0.52, hint.lz || 0.72);
+    }
     if (kind === "joint") return new THREE.SphereGeometry(JOINT_R, segs() + 4, Math.max(6, segs() - 2));
     if (kind === "legBase") return new THREE.CylinderGeometry(12.5, 12.5, 5, segs());
     if (kind === "legCone") return new THREE.CylinderGeometry(7.5, 12.5, 7.5, segs());
+    if (kind === "pushrodShaft") return new THREE.CylinderGeometry(6.5, 6.5, 1, segs());
+    if (kind === "pushrodPad") return new THREE.CylinderGeometry(16, 16, 3.2, segs());
+    if (kind === "pushrodNeck") return new THREE.CylinderGeometry(4.7, 6.8, 5.5, segs());
+    if (kind === "pushrodHex") return new THREE.CylinderGeometry(7.6, 7.6, 2.6, 6);
+    if (kind === "pushrodRange") return null;
+    if (kind === "footABase") return new THREE.CylinderGeometry(12.5, 12.5, 5, segs());
+    if (kind === "footACone") return new THREE.CylinderGeometry(7.5, 12.5, 12.5, segs());
+    if (kind === "footB") return new THREE.CylinderGeometry(12.5, 12.5, 15, segs());
+    if (kind === "shelfBoard") return new THREE.BoxGeometry(1, 1, 1);
     return new THREE.CylinderGeometry(POOL_R, POOL_R, 1, segs());
   }
 
-  function matOf(THREE, colorChart, finish) {
+  function matOf(THREE, colorChart, finish, kind) {
     if (colorChart) {
       return new THREE.MeshBasicMaterial({ color: 0xffffff });
     }
+    const wood = kind === "shelfBoard" || (finish && finish.wood);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      metalness: finish && typeof finish.metalness === "number" ? finish.metalness : 0.10,
-      roughness: finish && typeof finish.roughness === "number" ? finish.roughness : 0.92,
+      metalness: wood ? 0.0 : (finish && typeof finish.metalness === "number" ? finish.metalness : 0.10),
+      roughness: wood ? 0.8 : (finish && typeof finish.roughness === "number" ? finish.roughness : 0.92),
       vertexColors: false,
     });
     if (mat.emissive) {
@@ -84,7 +112,7 @@
       r.toneMappingExposure = 1.18;
     }
     if (typeof r.setClearColor === "function") {
-      r.setClearColor(0xffffff, alpha ? 0 : 1);
+      r.setClearColor(alpha ? 0x000000 : 0xffffff, alpha ? 0 : 1);
     }
   }
 
@@ -129,8 +157,11 @@
     (snap.groups || []).forEach(function (g) {
       const n = g.count || 0;
       if (!n) return;
+      if (g.kind === "pushrodRange") return;
+      const geom = geomOf(g.kind, THREE, g.geomHint);
+      if (!geom) return;
       const finish = (snap.finishes && snap.finishes[g.mat]) || (snap.finishes && snap.finishes.IRON);
-      const mesh = new THREE.InstancedMesh(geomOf(g.kind, THREE), matOf(THREE, colorChart, finish), n);
+      const mesh = new THREE.InstancedMesh(geom, matOf(THREE, colorChart, finish, g.kind), n);
       mesh.count = n;
       mesh.frustumCulled = false;
       const mtx = new THREE.Matrix4();
@@ -326,6 +357,7 @@
       canvas: glCanvas,
       antialias: quality !== "low",
       alpha: true,
+      premultipliedAlpha: false,
       powerPreference: quality === "low" ? "low-power" : "high-performance",
     });
     configureRenderer(gl, THREE, !!(snapshot && snapshot.colorChartOn), true);
@@ -368,7 +400,7 @@
     if (lightGroup) lightGroup.visible = true;
     const prevBg = scene.background;
     scene.background = null;
-    slot.renderer.setClearColor(0xffffff, 0);
+    slot.renderer.setClearColor(0x000000, 0);
     slot.renderer.render(scene, slot.camera);
     scene.background = prevBg;
     if (lightGroup) lightGroup.visible = prevVis;
@@ -397,6 +429,7 @@
     setQuality: setQuality,
     getQuality: function () { return quality; },
     hasScene: hasScene,
+    hasMeshes: function () { return meshes.length > 0; },
     ready: function () { return hasScene() && !!renderer; },
     renderSoon: renderSoon,
     renderNow: renderNow,

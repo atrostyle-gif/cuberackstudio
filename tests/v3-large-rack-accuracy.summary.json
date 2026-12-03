@@ -392,11 +392,11 @@
       "detail": "Δ=0"
     },
     {
-      "name": "寸法測定 100m 芯々",
+      "name": "未接続100mは製品実寸を確定しない",
       "kind": "calc",
       "errMm": 0,
       "ok": true,
-      "detail": "{\"ok\":true,\"mm\":100000,\"a\":0,\"b\":100000,\"startFace\":{\"member\":\"JB\",\"plane\":\"中心\"},\"endFace\":{\"member\":\"JB\",\"plane\":\"中心\"}}"
+      "detail": "{\"ok\":false,\"reason\":\"部材が製品実寸の経路でつながっていません\"}"
     },
     {
       "name": "50m斜め2点 寸法線は軸平行",

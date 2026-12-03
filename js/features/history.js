@@ -56,8 +56,10 @@ function saveHistory(reason = "") {
 
       const legsMatch = JSON.stringify(currentData.legs || []) === JSON.stringify(newData.legs || []);
       const manualLegsMatch = JSON.stringify(currentData.manualLegs || []) === JSON.stringify(newData.manualLegs || []);
+      const structuresMatch = JSON.stringify(currentData.structures || []) === JSON.stringify(newData.structures || []);
+      const pinsMatch = JSON.stringify(currentData.productDrawPins || {}) === JSON.stringify(newData.productDrawPins || {});
 
-      if (shelvesMatch && panelsMatch && layersMatch && measuresMatch && legsMatch && manualLegsMatch &&
+      if (shelvesMatch && panelsMatch && layersMatch && measuresMatch && legsMatch && manualLegsMatch && structuresMatch && pinsMatch &&
           JSON.stringify(currentData.joints || []) === JSON.stringify(newData.joints || []) &&
           JSON.stringify(currentData.beams || []) === JSON.stringify(newData.beams || []) &&
           JSON.stringify(currentData.poles || []) === JSON.stringify(newData.poles || [])) {

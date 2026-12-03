@@ -488,7 +488,10 @@ function pickJointIndexByClientPos(clientX, clientY, maxPixelDist = 28) {
     if (!j) continue;
     if (jointMeshes[i] && jointMeshes[i].visible === false) continue;
 
-    const pos = new THREE.Vector3(j.x, j.y, j.z);
+    const w = (window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function")
+      ? (window.v3ProductDraw.displayJoint(i) || j)
+      : j;
+    const pos = new THREE.Vector3(w.x, w.y, w.z);
     const projected = pos.project(camera);
 
     const sx = rect.left + (projected.x + 1) * 0.5 * rect.width;

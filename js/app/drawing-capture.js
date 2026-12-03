@@ -32,11 +32,35 @@
     joints.forEach(function (j) {
       if (j) box.expandByPoint(new THREERef.Vector3(j.x, j.y, j.z));
     });
+    try {
+      const worlds = exportWorldJoints();
+      worlds.forEach(function (j) {
+        if (j && Number.isFinite(j.x) && Number.isFinite(j.y) && Number.isFinite(j.z)) {
+          box.expandByPoint(new THREERef.Vector3(j.x, j.y, j.z));
+        }
+      });
+    } catch (eWorldBox) {}
     const legs = window.legs || [];
     legs.forEach(function (lg) {
       const j = joints[lg && lg.jointIndex];
-      if (j) box.expandByPoint(new THREERef.Vector3(j.x, j.y - 28, j.z));
+      if (!j) return;
+      const contact = (window.v3LevelingFoot && typeof window.v3LevelingFoot.contactFromJbCenterMm === "function")
+        ? window.v3LevelingFoot.contactFromJbCenterMm(lg)
+        : 22;
+      box.expandByPoint(new THREERef.Vector3(j.x, j.y - contact, j.z));
     });
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.expandBox === "function") {
+      window.v3LevelingFoot.expandBox(box, THREERef);
+    }
+    if (window.v3Pushrod && typeof window.v3Pushrod.expandBox === "function") {
+      window.v3Pushrod.expandBox(box, THREERef);
+    } else if (window.v3Pushrod && typeof window.v3Pushrod.maxPadY === "function") {
+      const padY = window.v3Pushrod.maxPadY();
+      if (Number.isFinite(padY)) {
+        const js0 = joints[0];
+        box.expandByPoint(new THREERef.Vector3(js0 ? js0.x : 0, padY, js0 ? js0.z : 0));
+      }
+    }
     box.expandByScalar(PRODUCT_CYL_R + 8);
     return box;
   }
@@ -386,6 +410,7 @@
     const hidden = hideOverlays();
     const orphans = hideOrphanInstances(box, THREERef);
     const muted = muteSelection(scene);
+    try { window.v3Pushrod && window.v3Pushrod.setRangeVisible && window.v3Pushrod.setRangeVisible(false); } catch (eRod) {}
     const prevBg = scene.background;
     const paperBg = 0xffffff;
     scene.background = new THREERef.Color(paperBg);
@@ -463,6 +488,7 @@
     restoreSelection(muted);
     restoreOrphanInstances(orphans);
     hidden.forEach(function (obj) { obj.visible = true; });
+    try { window.v3Pushrod && window.v3Pushrod.setRangeVisible && window.v3Pushrod.setRangeVisible(true); } catch (eRod2) {}
     try {
       if (cadRenderer) cadRenderer.render(scene, mainCam);
     } catch (e) {}
@@ -542,15 +568,64 @@
     }
     const legs = window.legs || [];
     if (legs.length) {
-      const mat = matOf(legs[0], "IRON");
-      addCount(map, "Leg|" + mat, {
-        key: "leg",
-        kind: "Leg",
-        name: "Leg",
-        lengthMm: legs[0] && legs[0].lengthMm ? legs[0].lengthMm : 16,
-        material: mat,
-        qty: legs.length,
-      });
+      const counted = (window.v3LevelingFoot && typeof window.v3LevelingFoot.countParts === "function")
+        ? window.v3LevelingFoot.countParts(legs)
+        : { leg: legs.length, levelingFootA: 0, levelingFootB: 0 };
+      if (counted.leg) {
+        const std = legs.find(function (lg) { return !(window.v3LevelingFoot && window.v3LevelingFoot.isLeveling(lg)); }) || legs[0];
+        const mat = matOf(std, "IRON");
+        addCount(map, "Leg|" + mat, {
+          key: "leg",
+          kind: "Leg",
+          name: "Leg",
+          lengthMm: std && std.lengthMm ? std.lengthMm : 16,
+          material: mat,
+          qty: counted.leg,
+        });
+      }
+      if (counted.levelingFootA) {
+        addCount(map, "levelingFootA|IRON", {
+          key: "levelingFootA",
+          kind: "LevelingFoot_Base",
+          name: "LevelingFoot_Base",
+          lengthMm: null,
+          material: "IRON",
+          qty: counted.levelingFootA,
+        });
+      }
+      if (counted.levelingFootB) {
+        addCount(map, "levelingFootB|IRON", {
+          key: "levelingFootB",
+          kind: "LevelingFoot_Extension",
+          name: "LevelingFoot_Extension",
+          lengthMm: null,
+          material: "IRON",
+          qty: counted.levelingFootB,
+        });
+      }
+    }
+    if (window.v3Pushrod && typeof window.v3Pushrod.countParts === "function") {
+      const rods = window.v3Pushrod.countParts(joints);
+      if (rods.pushrodS) {
+        addCount(map, "pushrodS|IRON", {
+          key: "pushrodS",
+          kind: "Pushrod S",
+          name: "Pushrod S",
+          lengthMm: null,
+          material: "IRON",
+          qty: rods.pushrodS,
+        });
+      }
+      if (rods.pushrodL) {
+        addCount(map, "pushrodL|IRON", {
+          key: "pushrodL",
+          kind: "Pushrod L",
+          name: "Pushrod L",
+          lengthMm: null,
+          material: "IRON",
+          qty: rods.pushrodL,
+        });
+      }
     }
     return Array.from(map.values());
   }
@@ -614,10 +689,38 @@
     return rows;
   }
 
+  function syncDrawingSource() {
+    try {
+      if (window.v3ProductDraw && typeof window.v3ProductDraw.applyNow === "function") {
+        window.v3ProductDraw.applyNow();
+      }
+    } catch (eApply) {}
+    try { window.v3Pushrod && window.v3Pushrod.syncMeshes && window.v3Pushrod.syncMeshes(); } catch (eSync) {}
+    try { window.v3LevelingFoot && window.v3LevelingFoot.syncMeshes && window.v3LevelingFoot.syncMeshes(); } catch (eFoot) {}
+  }
+
   function buildPreviewSnapshot() {
     const t0 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    syncDrawingSource();
     const pool = window.v3InstancePool;
     const groups = pool && typeof pool.exportSnapshot === "function" ? pool.exportSnapshot() : [];
+    const draw = window.v3ProductDraw;
+    if (draw && typeof draw.exportCapSnapshot === "function") {
+      const caps = draw.exportCapSnapshot() || [];
+      for (let i = 0; i < caps.length; i++) groups.push(caps[i]);
+    }
+    if (window.v3Pushrod && typeof window.v3Pushrod.exportSnapshot === "function") {
+      const rods = window.v3Pushrod.exportSnapshot() || [];
+      for (let i = 0; i < rods.length; i++) groups.push(rods[i]);
+    }
+    if (window.v3LevelingFoot && typeof window.v3LevelingFoot.exportSnapshot === "function") {
+      const feet = window.v3LevelingFoot.exportSnapshot() || [];
+      for (let i = 0; i < feet.length; i++) groups.push(feet[i]);
+    }
+    if (window.v3ShelfProduct && typeof window.v3ShelfProduct.exportSnapshot === "function") {
+      const shelves = window.v3ShelfProduct.exportSnapshot() || [];
+      for (let i = 0; i < shelves.length; i++) groups.push(shelves[i]);
+    }
     const box = boxFromRack();
     const snap = {
       box: boxPlain(box),
@@ -646,10 +749,11 @@
   function computeOverallFromCad() {
     const math = window.v3DrawingMath;
     const dims = computeDims();
+    // span 芯々を外寸の初期値にしない（単独JBで W/D=0 になる）
     let overall = {
-      W: dims.spanX,
-      D: dims.spanZ,
-      H: dims.spanY,
+      W: null,
+      D: null,
+      H: null,
     };
     try {
       const computed = math && typeof math.computeRackOverall === "function"
@@ -687,6 +791,89 @@
     return { dims: dims, overall: overall };
   }
 
+  function exportWorldJoints() {
+    const js = window.joints || [];
+    const prod = window.v3MeasureProduct;
+    const out = new Array(js.length);
+    for (let i = 0; i < js.length; i++) {
+      const j = js[i];
+      if (!j) {
+        out[i] = null;
+        continue;
+      }
+      let w = null;
+      try {
+        if (prod && typeof prod.getJointWorld === "function") w = prod.getJointWorld(i);
+      } catch (eW) {
+        w = null;
+      }
+      if (w && Number.isFinite(Number(w.x)) && Number.isFinite(Number(w.y)) && Number.isFinite(Number(w.z))) {
+        out[i] = { x: Number(w.x), y: Number(w.y), z: Number(w.z) };
+      } else {
+        out[i] = { x: j.x, y: j.y, z: j.z };
+      }
+    }
+    return out;
+  }
+
+  function computeOverallDatums() {
+    const math = window.v3DrawingMath;
+    const js = window.joints || [];
+    const worldJs = exportWorldJoints();
+    let minY = Infinity;
+    let maxY = -Infinity;
+    js.forEach(function (j) {
+      if (!j || typeof j.y !== "number") return;
+      if (j.y < minY) minY = j.y;
+      if (j.y > maxY) maxY = j.y;
+    });
+    // 脚なし: JB下端（半高）。脚あり: 各脚の実接地面。共通グリッド床(-22)をラベルHに無理当てしない。
+    const jbHalfY = (typeof window.getVerticalJbHalfMm === "function")
+      ? Number(window.getVerticalJbHalfMm())
+      : 9.1;
+    const legList = window.legs || [];
+    let y0 = null;
+    if (isFinite(minY)) {
+      if (!legList.length) {
+        y0 = minY - (Number.isFinite(jbHalfY) && jbHalfY > 0 ? jbHalfY : 9.1);
+      } else {
+        y0 = (typeof window.getFloorYFromBottomJointMm === "function")
+          ? window.getFloorYFromBottomJointMm(minY)
+          : (minY - 22);
+        legList.forEach(function (lg) {
+          const j = js[lg && lg.jointIndex];
+          if (!j) return;
+          const contact = (window.v3LevelingFoot && typeof window.v3LevelingFoot.contactFromJbCenterMm === "function")
+            ? window.v3LevelingFoot.contactFromJbCenterMm(lg)
+            : ((typeof window.getFloorToBottomJbCenterMm === "function") ? window.getFloorToBottomJbCenterMm() : 22);
+          const cy = j.y - contact;
+          if (Number.isFinite(cy) && (y0 == null || cy < y0)) y0 = cy;
+        });
+      }
+    }
+    let y1 = (typeof window.getTopOuterYFromJointMm === "function" && isFinite(maxY))
+      ? window.getTopOuterYFromJointMm(maxY, true)
+      : (isFinite(maxY) ? maxY + 9.1 + 2.2 : null);
+    let y1Max = y1;
+    if (window.v3Pushrod && typeof window.v3Pushrod.overallOuterHeight === "function") {
+      const rod = window.v3Pushrod.overallOuterHeight();
+      if (rod && Number.isFinite(rod.topMinY)) {
+        y1 = rod.topMinY;
+        if (Number.isFinite(rod.topMaxY)) y1Max = rod.topMaxY;
+      }
+    }
+    const seed = {
+      joints: js,
+      worldJoints: worldJs,
+      beams: window.beams || [],
+      poles: window.poles || [],
+      legs: window.legs || [],
+      overall: computeOverallFromCad().overall,
+      overallDatums: { y0: y0, y1: y1, y1Max: y1Max },
+    };
+    return math && typeof math.overallDatums === "function" ? math.overallDatums(seed) : seed.overallDatums;
+  }
+
   function sendSnapshot(source) {
     const snap = buildPreviewSnapshot();
     const dimPack = computeOverallFromCad();
@@ -696,6 +883,8 @@
       colorChartOn: snap.colorChartOn,
       dims: dimPack.dims,
       overall: dimPack.overall,
+      overallDatums: computeOverallDatums(),
+      worldJoints: exportWorldJoints(),
     };
     if (source && typeof source.postMessage === "function") {
       try { source.postMessage(msg, "*"); } catch (e) {}
@@ -910,6 +1099,7 @@
   };
 
   window.v3BuildDrawingExtras = function v3BuildDrawingExtras() {
+    syncDrawingSource();
     const math = window.v3DrawingMath;
     const modelBom = buildModelBom();
     const bom = math ? math.mergeBom(modelBom, estimateRows()) : modelBom.concat(estimateRows());
@@ -928,13 +1118,50 @@
       bom: bom,
       dims: dimPack.dims,
       overall: dimPack.overall,
+      overallDatums: computeOverallDatums(),
+      worldJoints: exportWorldJoints(),
       captures: window.v3CaptureDrawingViews(),
       preview: buildPreviewSnapshot(),
       colorChartOn: !!window.isColorChartOn,
+      measures: (function () {
+        if (!window.v3Measure || typeof window.v3Measure.list !== "function") return [];
+        const api = window.v3MeasureProduct;
+        return window.v3Measure.list().filter(function (d) {
+          return d && d.saved && !d.invalid;
+        }).map(function (d) {
+          const faces = (d.startFace && d.endFace)
+            ? (d.startFace.member + " " + d.startFace.plane + " → " + d.endFace.member + " " + d.endFace.plane)
+            : "";
+          const mmText = (window.v3Measure.measureMmText
+            ? window.v3Measure.measureMmText(d, d.mm)
+            : (api && api.formatMm ? api.formatMm(d.mm, d) : ((Number(d.mm) || 0).toFixed(1) + " mm")));
+          const text = (window.v3Measure.measureLabelText
+            ? window.v3Measure.measureLabelText(d, d.mm, { withAxis: true })
+            : mmText);
+          const geom = (window.v3Measure && typeof window.v3Measure.drawingGeom === "function")
+            ? window.v3Measure.drawingGeom(d)
+            : null;
+          return {
+            id: d.id,
+            kind: d.kind,
+            userAxis: d.userAxis,
+            threeAxis: d.threeAxis || (geom && geom.axis) || null,
+            mm: d.mm,
+            mmMin: Number.isFinite(d.mmMin) ? d.mmMin : null,
+            mmMax: Number.isFinite(d.mmMax) ? d.mmMax : null,
+            ranging: !!d.ranging,
+            text: text,
+            caption: faces,
+            visible: d.visible !== false,
+            geom: geom,
+          };
+        });
+      })(),
     };
   };
 
   window.v3DrawingCapture.buildPreviewSnapshot = buildPreviewSnapshot;
+  window.v3DrawingCapture.syncDrawingSource = syncDrawingSource;
   window.v3DrawingCapture.sendSnapshot = sendSnapshot;
   window.v3DrawingCapture.measure = function () {
     const t0 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();

@@ -109,7 +109,8 @@
         },
       });
       if (computed) {
-        payload.overall = Object.assign({}, payload.overall || {}, computed);
+        const prev = payload.overall || {};
+        payload.overall = Object.assign({}, computed, prev);
       }
       if (!payload.dims && payload.joints.length) {
         const axes = math.designAxes(payload.joints);
@@ -384,6 +385,18 @@
         activeOrthoRects(activePageMeta)
       );
     }
+    requestAnimationFrame(function () {
+      if (window.v3DrawingOrthoNav && typeof window.v3DrawingOrthoNav.syncPage === "function") {
+        window.v3DrawingOrthoNav.syncPage(
+          activePageMeta && activePageMeta.kind === "ortho" ? activePageMeta : null,
+          activeOrthoRects(activePageMeta)
+        );
+      }
+      if (window.v3DrawingPreview && typeof window.v3DrawingPreview.renderAllOrtho === "function") {
+        window.v3DrawingPreview.renderAllOrtho();
+      }
+      refreshActiveOrthoOverlay();
+    });
     if (window.v3DrawingPagesUi && typeof window.v3DrawingPagesUi.refresh === "function") {
       window.v3DrawingPagesUi.refresh();
     }
@@ -410,11 +423,22 @@
 
   function dimLines(payload) {
     const dims = (payload && payload.dims) || {};
-    return [
+    const rows = [
       { label: "区画幅", value: math.summarizeSpans(dims.bayX) },
       { label: "区画奥行", value: math.summarizeSpans(dims.bayZ) },
       { label: "段高さ", value: math.summarizeSpans(dims.levels) },
     ];
+    const measures = (payload && Array.isArray(payload.measures)) ? payload.measures : [];
+    measures.forEach(function (m) {
+      if (!m || m.visible === false) return;
+      const label = m.caption || (m.kind ? ("寸法 " + m.kind) : "寸法");
+      const value = m.text || (Number.isFinite(m.mmMin) && Number.isFinite(m.mmMax)
+        ? (m.mmMin.toFixed(1) + " ～ " + m.mmMax.toFixed(1) + " mm")
+        : (Number.isFinite(m.mm) ? (Number(m.mm).toFixed(1) + " mm") : ""));
+      if (!value) return;
+      rows.push({ label: label, value: value });
+    });
+    return rows;
   }
 
   function loadLegendPos() {
@@ -846,7 +870,10 @@
     if (core && core.drawView) {
       payload._sheetCtx = ctx;
       const printing = document.body.classList.contains("is-printing");
-      payload._skipOrthoMembers = !printing && !!(window.v3DrawingPreview && window.v3DrawingPreview.hasScene());
+      // 部材の2D/WebGL二重描画だけを止める。寸法は drawing.js が独立レイヤーへ描く。
+      payload._skipOrthoMembers = !printing
+        && !!(window.v3DrawingPreview && typeof window.v3DrawingPreview.hasMeshes === "function"
+          && window.v3DrawingPreview.hasMeshes());
       withThinView(payload, function () {
         core.drawView(payload, mode, viewRect, title, pageId);
       }, pageMeta);
@@ -954,6 +981,34 @@
       );
     }
     syncLegendStamp(lastPayload);
+    requestAnimationFrame(function () {
+      fitStage();
+      const now = currentPlannedPage();
+      if (window.v3DrawingIsoNav && typeof window.v3DrawingIsoNav.syncPage === "function") {
+        window.v3DrawingIsoNav.syncPage(now && now.kind === "iso" ? now : null);
+      }
+      if (window.v3DrawingOrthoNav && typeof window.v3DrawingOrthoNav.syncPage === "function") {
+        window.v3DrawingOrthoNav.syncPage(
+          now && now.kind === "ortho" ? now : null,
+          activeOrthoRects(now)
+        );
+      }
+      if (window.v3DrawingPreview && typeof window.v3DrawingPreview.renderAllOrtho === "function") {
+        window.v3DrawingPreview.renderAllOrtho();
+      }
+      refreshActiveOrthoOverlay();
+    });
+  }
+
+  function refreshActiveOrthoOverlay() {
+    const now = currentPlannedPage();
+    if (!now || now.kind !== "ortho" || !lastPayload || !lastCore) return;
+    const canvases = document.querySelectorAll(".draw-page");
+    const cv = canvases[state.pageIndex];
+    if (!cv) return;
+    const box = paperBox();
+    const num = printNumbering(now, state.pageIndex);
+    renderOrthoSingle(cv.getContext("2d"), lastPayload, lastCore, box.w, box.h, num.index, num.count, now);
   }
 
   function redraw() {

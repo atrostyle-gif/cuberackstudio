@@ -31,6 +31,34 @@ window.PARTS_CATALOG = {
     unitPrice: 320,
     unitWeightG: 23.0,
   },
+  levelingFootA: {
+    label: "LevelingFoot_Base",
+    unitWeightG: 40,
+    unitWeightByMaterial: { IRON: 40 },
+    priceUnregistered: true,
+    ironOnly: true,
+  },
+  levelingFootB: {
+    label: "LevelingFoot_Extension",
+    unitWeightG: 55,
+    unitWeightByMaterial: { IRON: 55 },
+    priceUnregistered: true,
+    ironOnly: true,
+  },
+  pushrodS: {
+    label: "Pushrod S",
+    unitPrice: 4400,
+    unitWeightG: 100,
+    unitWeightByMaterial: { IRON: 100 },
+    materials: ["IRON", "SUS"],
+  },
+  pushrodL: {
+    label: "Pushrod L",
+    unitPrice: 4400,
+    unitWeightG: 120,
+    unitWeightByMaterial: { IRON: 120 },
+    materials: ["IRON", "SUS"],
+  },
   beamNut: {
     label: "Beam Nut",
     unitPrice: 70,
@@ -180,6 +208,10 @@ window.PART_PRICE_BY_MATERIAL = {
   // BeamNut
   beamNut:   { IRON: 70,  BS: 100, SUS: 120 },
 
+  // Pushrod：IRON / SUS のみ。BS は新規選択・登録対象外。SUS 重量は未確認のため登録しない。
+  pushrodS:  { IRON: 4400, SUS: 5750 },
+  pushrodL:  { IRON: 4400, SUS: 5750 },
+
   // ===== Beam（規格）=====
   beam_25:  { IRON: 380, BS: 500,  SUS: 580 },
   beam_50:  { IRON: 420, BS: 570,  SUS: 670 },
@@ -292,18 +324,37 @@ window.getPartInfo = function getPartInfo(partKey, material) {
   const cat = window.PARTS_CATALOG || {};
   const priceMap = window.PART_PRICE_BY_MATERIAL || {};
 
+  function materialAllowed(fixed, m) {
+    if (!fixed || !Array.isArray(fixed.materials) || !fixed.materials.length) return true;
+    return fixed.materials.indexOf(m) >= 0;
+  }
+
+  function resolveUnitWeight(fixed, m) {
+    if (!fixed) return null;
+    const byMat = fixed.unitWeightByMaterial;
+    if (byMat && typeof byMat === "object") {
+      if (!Object.prototype.hasOwnProperty.call(byMat, m)) return null;
+      const v = Number(byMat[m]);
+      return Number.isFinite(v) ? v : null;
+    }
+    const n = Number(fixed.unitWeightG);
+    return Number.isFinite(n) ? n : null;
+  }
+
   // 単価：材種別があればそれを優先、無ければ PARTS_CATALOG.unitPrice
   function resolveUnitPrice(k, m) {
+    const fixed = cat?.[k];
     const byMat = priceMap?.[k];
     if (byMat) {
-      const v = Number(byMat[m]);
-      if (Number.isFinite(v) && v > 0) return v;
-
-      // フォールバック：IRON
+      if (Object.prototype.hasOwnProperty.call(byMat, m)) {
+        const v = Number(byMat[m]);
+        return (Number.isFinite(v) && v > 0) ? v : 0;
+      }
+      if (!materialAllowed(fixed, m)) return 0;
       const v0 = Number(byMat.IRON);
       if (Number.isFinite(v0) && v0 > 0) return v0;
     }
-    const fixed = cat?.[k];
+    if (!materialAllowed(fixed, m)) return 0;
     return Number(fixed?.unitPrice) || 0;
   }
 
@@ -380,10 +431,19 @@ window.getPartInfo = function getPartInfo(partKey, material) {
   // 2) 固定キー（jointBall, jointCap, leg...）
   const fixed = cat?.[key];
   if (fixed) {
+    const priced = resolveUnitPrice(key, mat);
+    const weightN = resolveUnitWeight(fixed, mat);
+    const allowed = materialAllowed(fixed, mat);
+    const priceMissing = !allowed || (!!fixed.priceUnregistered && !(priced > 0));
+    const weightMissing = weightN == null;
     return {
       label: fixed.label ?? key,
-      unitPrice: resolveUnitPrice(key, mat),
-      unitWeightG: Number(fixed.unitWeightG) || 0,
+      unitPrice: priceMissing ? null : priced,
+      unitWeightG: weightMissing ? null : weightN,
+      priceUnregistered: priceMissing,
+      weightUnregistered: weightMissing,
+      ironOnly: !!fixed.ironOnly,
+      materials: Array.isArray(fixed.materials) ? fixed.materials.slice() : undefined,
     };
   }
 
@@ -598,8 +658,12 @@ window.isRetailStockKeyRegistered = function isRetailStockKeyRegistered(partKey)
   if (!k) return false;
   if (isOrderPartKeyForWholesale(k)) return true;
   const cat = window.PARTS_CATALOG || {};
-  if (Object.prototype.hasOwnProperty.call(cat, k)) return true;
   const byMat = window.PART_PRICE_BY_MATERIAL || {};
+  if (cat[k] && cat[k].priceUnregistered) {
+    const found = readRegisteredYen(byMat[k], "IRON");
+    return !!(found && found.registered);
+  }
+  if (Object.prototype.hasOwnProperty.call(cat, k)) return true;
   if (byMat[k] && typeof byMat[k] === "object") return true;
   if (/^shelfBoard_\d+x\d+$/.test(k) || /^wallPanel_\d+x\d+$/.test(k)) return true;
   return false;
@@ -660,6 +724,9 @@ window.pricePartForEstimate = function pricePartForEstimate(partKey, material, q
   const info = (typeof window.getPartInfo === "function")
     ? window.getPartInfo(key, material)
     : null;
+  if (info && (info.priceUnregistered || info.unitPrice == null)) {
+    return { kind: "stock", registered: false, order: false, unitPrice: null, sub: null };
+  }
   const unit = info ? (Number(info.unitPrice) || 0) : 0;
   return { kind: "stock", registered: true, order: false, unitPrice: unit, sub: unit * n };
 };

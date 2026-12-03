@@ -33,7 +33,7 @@ ok("価格管理がコアキーを表に出す", adminHtml.indexOf("CORE_PRICE_P
 ok("空欄は未設定と表示する", adminHtml.indexOf('placeholder="未設定"') >= 0 && adminHtml.indexOf("空欄は未設定です") >= 0);
 ok("補間しない注記がある", adminHtml.indexOf("400mm と 600mm から補間しません") >= 0);
 ok("空欄小売は削除して未設定にする", adminHtml.indexOf("delete catalog.partPriceByMaterial[key][mat]") >= 0);
-ok("キャッシュバンプ", indexSrc.indexOf("parts-catalog.js?v=20261109-beam500") >= 0 && indexSrc.indexOf("price-loader.js?v=20261109-beam500") >= 0 && adminHtml.indexOf("parts-catalog.js?v=20261109-beam500") >= 0 && adminHtml.indexOf("price-loader.js?v=20261109-beam500") >= 0);
+ok("キャッシュバンプ", indexSrc.indexOf("parts-catalog.js?v=20261203-footw") >= 0 && indexSrc.indexOf("price-loader.js?v=20261203-footw") >= 0 && adminHtml.indexOf("parts-catalog.js?v=20261203-footw") >= 0 && adminHtml.indexOf("price-loader.js?v=20261203-footw") >= 0);
 
 class CustomEvent {
   constructor(name, init) {

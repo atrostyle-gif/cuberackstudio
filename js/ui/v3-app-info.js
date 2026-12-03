@@ -8,9 +8,9 @@
 (function () {
   const info = {
     name: "Cube Rack Studio",
-    product: "3.1.0",
+    product: "3.2.0",
     phase: "CUI-3B.1",
-    channel: "dev",
+    channel: "prod",
   };
 
   function productLabel() {

@@ -366,6 +366,29 @@ function computeFrameDimensions() {
     }
     outerDepth = coreDepth + JB + 2 * SC;
   }
+
+  // 端脚 φ25 がフレーム半幅 (JB/2+SC) より出る場合は外寸を拡張（単独JB含む）
+  // BEAM チェーン公式には CAD span を混ぜず、突出分だけを足す。
+  if (window.v3DrawingMath && joints.length) {
+    const math = window.v3DrawingMath;
+    const spanX = (Number.isFinite(maxX) && Number.isFinite(minX)) ? (maxX - minX) : 0;
+    const spanZ = (Number.isFinite(maxZ) && Number.isFinite(minZ)) ? (maxZ - minZ) : 0;
+    const frameHalf = Number(math.FRAME_HALF_MM) || (JB / 2 + SC);
+    if (xBeamEffectiveLengths.length === 0 && typeof math.planOuterMm === "function") {
+      const planW = math.planOuterMm(spanX, joints, legs, "x");
+      if (Number.isFinite(planW)) outerWidth = planW;
+    } else if (typeof math.endHalfExtentMm === "function") {
+      outerWidth += Math.max(0, math.endHalfExtentMm(joints, legs, "x", true) - frameHalf)
+        + Math.max(0, math.endHalfExtentMm(joints, legs, "x", false) - frameHalf);
+    }
+    if (zBeamEffectiveLengths.length === 0 && typeof math.planOuterMm === "function") {
+      const planD = math.planOuterMm(spanZ, joints, legs, "z");
+      if (Number.isFinite(planD)) outerDepth = planD;
+    } else if (typeof math.endHalfExtentMm === "function") {
+      outerDepth += Math.max(0, math.endHalfExtentMm(joints, legs, "z", true) - frameHalf)
+        + Math.max(0, math.endHalfExtentMm(joints, legs, "z", false) - frameHalf);
+    }
+  }
   
   // --- 外寸：高さ（製品実寸。CAD span は実寸として使わない） ---
   const hasLeg = legs.length > 0;
@@ -373,7 +396,18 @@ function computeFrameDimensions() {
   let outerHeight;
   let outerHeightText = null;
   let outerHeightNote = null;
-  if (typeof window.collectVerticalPoleSkuColumns === "function"
+  const rodH = (window.v3Pushrod && typeof window.v3Pushrod.overallOuterHeight === "function")
+    ? window.v3Pushrod.overallOuterHeight()
+    : null;
+  if (rodH && Number.isFinite(rodH.min) && Number.isFinite(rodH.max)) {
+    outerHeightText = rodH.text;
+    outerHeightNote = "Pushrod 装着時は最短〜最長の外寸高さ（製品実寸）。共通床面と接地面は区別しています。";
+    if (Math.abs(rodH.max - rodH.min) <= 0.05) {
+      outerHeight = rodH.min;
+      outerHeightText = null;
+      outerHeightNote = null;
+    }
+  } else if (typeof window.collectVerticalPoleSkuColumns === "function"
       && typeof window.summarizeRackProductHeightMm === "function") {
     const cols = window.collectVerticalPoleSkuColumns(joints, window.poles);
     const sum = window.summarizeRackProductHeightMm(cols, hasLeg, true);
@@ -575,8 +609,14 @@ poles.forEach((p) => {
   }
 });
 
-  // --- 脚本数 ---
-  const legCount = legs.length;
+  // --- 脚本数（標準LEG とレベリングフットを分けて集計。LegBoss は脚の組付け小物として残す） ---
+  const footParts = (window.v3LevelingFoot && typeof window.v3LevelingFoot.countParts === "function")
+    ? window.v3LevelingFoot.countParts(legs)
+    : { leg: legs.length, levelingFootA: 0, levelingFootB: 0, legBoss: legs.length };
+  const legCount = Number(footParts.leg) || 0;
+  const levelingACount = Number(footParts.levelingFootA) || 0;
+  const levelingBCount = Number(footParts.levelingFootB) || 0;
+  const legBossCount = Number(footParts.legBoss) || legs.length;
 
   // ===== 細かい部材数計算 =====
   const eps = 1e-3;
@@ -658,9 +698,10 @@ poles.forEach((p) => {
       }
     });
 
-    // TopCap
+    // TopCap（Pushrod 装着面は TopCap を計上しない）
     if (!hasPoleUp) {
-      topCapCount++;
+      const hasPushrod = !!(window.v3Pushrod && window.v3Pushrod.typeOf && window.v3Pushrod.typeOf(j));
+      if (!hasPushrod) topCapCount++;
     }
 
     // M5皿ネジ：下側になにか付いているジョイント
@@ -711,9 +752,17 @@ pushItem("jointCap", "JointCap",      jointCapCount, matJointCap);
 pushItem("topCap",   "TopCap",        topCapCount,   matTopCap);
 pushItem("sideCap",  "SideCap",       sideCapCount,  matSideCap);
 
-// legBoss は「脚系の小物」扱いで leg と同材質に寄せる（A1）
-pushItem("legBoss",  "LegBoss",       legCount,      matLeg);
+// legBoss は脚の組付け小物。レベリングフットでも根拠なく削除しない。
+pushItem("legBoss",  "LegBoss",       legBossCount,      matLeg);
 pushItem("leg",      "Leg", legCount,      matLeg);
+pushItem("levelingFootA", "LevelingFoot_Base", levelingACount, "IRON");
+pushItem("levelingFootB", "LevelingFoot_Extension", levelingBCount, "IRON");
+
+  const pushrodParts = (window.v3Pushrod && typeof window.v3Pushrod.countParts === "function")
+    ? window.v3Pushrod.countParts(joints)
+    : { pushrodS: 0, pushrodL: 0 };
+  pushItem("pushrodS", "Pushrod S", Number(pushrodParts.pushrodS) || 0, matTopCap);
+  pushItem("pushrodL", "Pushrod L", Number(pushrodParts.pushrodL) || 0, matTopCap);
 
 // M5 は「必要なら」扱いだったので、まずは beamNut と同系統に揃えるか、別枠を後で追加
 pushItem("m5Screw",  "M5皿ネジ",      m5ScrewCount,  matBeamNut);
@@ -1230,9 +1279,13 @@ items.forEach((item) => {
   }
 
   const tdPrice = document.createElement("td");
+  const missingPriceLabel = (item.key === "levelingFootA" || item.key === "levelingFootB"
+    || item.key === "pushrodS" || item.key === "pushrodL")
+    ? "単価未設定"
+    : "未登録";
   tdPrice.textContent = registered && Number.isFinite(Number(unitPrice))
     ? Number(unitPrice).toLocaleString()
-    : "未登録";
+    : missingPriceLabel;
 
   const tdSub = document.createElement("td");
   tdSub.textContent = registered && Number.isFinite(Number(sub))
@@ -1431,10 +1484,12 @@ window.hasIncompleteEstimatePrices = function hasIncompleteEstimatePrices() {
 window.syncEstimatePrintButton = function syncEstimatePrintButton() {
   const btn = document.getElementById("v3-cmd-pop-print");
   if (!btn) return;
-  const blocked = window.hasIncompleteEstimatePrices && window.hasIncompleteEstimatePrices();
-  btn.disabled = !!blocked;
-  btn.setAttribute("aria-disabled", blocked ? "true" : "false");
-  btn.title = blocked ? "部材単価が登録されていません" : "見積書を確認して印刷します";
+  const incomplete = window.hasIncompleteEstimatePrices && window.hasIncompleteEstimatePrices();
+  btn.disabled = false;
+  btn.setAttribute("aria-disabled", "false");
+  btn.title = incomplete
+    ? "単価未設定の部材があります。見積書は算出不可として開きます。"
+    : "見積書を確認して印刷します";
 };
 
 window.buildDraftEstimatePayload = function () {
@@ -1477,13 +1532,9 @@ window.sendToEstimate = function (e) {
   if (typeof window.calcAndRenderEstimate === "function") {
     try { window.calcAndRenderEstimate(); } catch (_) {}
   }
-  if (window.hasIncompleteEstimatePrices && window.hasIncompleteEstimatePrices()) {
-    try { window.syncEstimatePrintButton && window.syncEstimatePrintButton(); } catch (_) {}
-    return false;
-  }
+  try { window.syncEstimatePrintButton && window.syncEstimatePrintButton(); } catch (_) {}
 
   const payload = window.buildDraftEstimatePayload();
-  if (payload && payload.incomplete) return false;
   localStorage.setItem("draftEstimate", JSON.stringify(payload));
 
   const win = window.open("estimate.html", "_blank");

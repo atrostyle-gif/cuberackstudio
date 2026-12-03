@@ -129,8 +129,10 @@
 
   function isClickOnPlaceCandidate(clientX, clientY, cand, projectFn, hitPx) {
     if (!cand || !cand.valid || typeof projectFn !== "function") return false;
-    const a = projectFn(cand.fromPos);
-    const b = projectFn(cand.toPos);
+    const fromPos = cand.displayFrom || cand.fromPos;
+    const toPos = cand.displayTo || cand.toPos;
+    const a = projectFn(fromPos);
+    const b = projectFn(toPos);
     if (!a || !b) return false;
     const r = hitPx == null ? PLACE_HIT_PX : hitPx;
     const r2 = r * r;
@@ -182,11 +184,19 @@
     return { action: "none" };
   }
 
+  function jointWorld(i, joints) {
+    if (window.v3ProductDraw && typeof window.v3ProductDraw.displayJoint === "function") {
+      const w = window.v3ProductDraw.displayJoint(i);
+      if (w) return w;
+    }
+    return joints && joints[i];
+  }
+
   function projectJoints(j4, joints, projectFn) {
     if (!j4 || !joints || typeof projectFn !== "function") return null;
     const corners = [];
     for (let i = 0; i < j4.length; i++) {
-      const j = joints[j4[i]];
+      const j = jointWorld(j4[i], joints);
       if (!j) return null;
       const p = projectFn(j);
       if (!p) return null;
