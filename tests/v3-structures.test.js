@@ -43,7 +43,7 @@ const rotSrc = fs.readFileSync(path.join(root, "js/ui/v3-rotate-mode.js"), "utf8
 const gizmoSrc = fs.readFileSync(path.join(root, "js/ui/v3-move-gizmo.js"), "utf8");
 const stSrc = fs.readFileSync(path.join(root, "js/app/v3-structures.js"), "utf8");
 
-ok("index が構造物を読む", indexSrc.indexOf("js/app/v3-structures.js?v=20261203-v320") >= 0);
+ok("index が構造物を読む", indexSrc.indexOf("js/app/v3-structures.js?v=20261204-v321") >= 0);
 ok("追加直後は select(null)", /makeMesh\(item\);\s*\/\/[^\n]*\s*select\(null\);/.test(stSrc) || /makeMesh\(item\);\s*select\(null\);/.test(stSrc));
 ok("ハイライトは JB と同じ 0xef4444", stSrc.indexOf("const SELECT = 0xef4444") >= 0 && stSrc.indexOf("SELECT_EMISSIVE = 1.2") >= 0);
 ok("追加直後に select(item.id) しない", !/makeMesh\(item\);\s*select\(item\.id\);/.test(stSrc));

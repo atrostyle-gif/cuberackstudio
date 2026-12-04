@@ -55,11 +55,11 @@ ok("用紙キャンバスは操作を奪わない", / \.draw-page\{[^}]*pointer-
 ok("パンは製品座標を変えない", orthoSrc.indexOf("orthoPan") >= 0 && orthoSrc.indexOf("panU") >= 0);
 ok("ホイールは orthoZoom", orthoSrc.indexOf("onWheel") >= 0 && orthoSrc.indexOf("orthoZoomAt") >= 0);
 ok("overlay配置後に寸法を再描画", sheetSrc.indexOf("refreshActiveOrthoOverlay") >= 0);
-ok("キャッシュ rod10", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-ortho-nav.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-preview.js?v=20261203-v320") >= 0
-  && mainSrc.indexOf("drawing.html?v=20261203-v320") >= 0
-  && indexSrc.indexOf("main.js?v=20261203-v320") >= 0);
+ok("キャッシュ rod10", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-ortho-nav.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-preview.js?v=20261204-v321") >= 0
+  && mainSrc.indexOf("drawing.html?v=20261204-v321") >= 0
+  && indexSrc.indexOf("main.js?v=20261204-v321") >= 0);
 
 const chain = math.chainOuterMm([418.3]);
 ok("正式外寸 459.1 を変えない", chain === 459.1, String(chain));

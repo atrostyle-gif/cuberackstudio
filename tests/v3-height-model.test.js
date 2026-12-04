@@ -245,8 +245,8 @@ const ys50 = alJoints.map(function (j) { return j.y; }).filter(function (v, i, a
 ok("POLE50×2 の最上は CAD100 と同じ 109", Math.abs(ys50[ys50.length - 1] - 109) < 1e-9, JSON.stringify(ys50));
 
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
-ok("dimension-utils キャッシュ", indexSrc.indexOf("dimension-utils.js?v=20261203-v320") >= 0);
-ok("autolayout キャッシュ", indexSrc.indexOf("autolayout.js?v=20261028-raise2") >= 0);
+ok("dimension-utils キャッシュ", indexSrc.indexOf("dimension-utils.js?v=20261204-v321") >= 0);
+ok("autolayout キャッシュ", indexSrc.indexOf("autolayout.js?v=20261204-v321") >= 0);
 
 buildAl({ n: 1, heights: [200], raise: true, raiseHeightMm: 50 });
 const ys50r = alJoints.map(function (j) { return j.y; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });

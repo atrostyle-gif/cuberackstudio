@@ -473,6 +473,21 @@
           row("チャネル", info.isDev() ? "開発版" : "製品");
         }
         body.appendChild(dl);
+        const notes = Array.isArray(info.releaseNotes) ? info.releaseNotes : [];
+        if (notes.length) {
+          const h = document.createElement("h3");
+          h.className = "v3-about-notes-title";
+          h.textContent = "リリースノート";
+          body.appendChild(h);
+          const ul = document.createElement("ul");
+          ul.className = "v3-about-notes";
+          notes.forEach(function (line) {
+            const li = document.createElement("li");
+            li.textContent = String(line);
+            ul.appendChild(li);
+          });
+          body.appendChild(ul);
+        }
       },
     });
     syncVersionBtn();

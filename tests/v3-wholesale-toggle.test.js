@@ -50,7 +50,7 @@ ok("価格入力は右揃え", adminHtml.indexOf("text-align: right") >= 0);
 ok("2段見出しを維持", adminHtml.indexOf('colspan="2" class="mat-head mat-g">IRON') >= 0);
 ok("保存RPCは従来", adminHtml.indexOf("savePriceCatalog") >= 0);
 ok("CADヘッダーも算出不可", fs.readFileSync(path.join(root, "js/ui/v3-north.js"), "utf8").indexOf("合計 算出不可") >= 0);
-ok("キャッシュバンプ", indexSrc.indexOf("estimate.js?v=20261203-v320") >= 0 && indexSrc.indexOf("v3-estimate-panel.js?v=20261202-rod2") >= 0);
+ok("キャッシュバンプ", indexSrc.indexOf("estimate.js?v=20261204-v321") >= 0 && indexSrc.indexOf("v3-estimate-panel.js?v=20261202-rod2") >= 0);
 
 class CustomEvent {
   constructor(name, init) {

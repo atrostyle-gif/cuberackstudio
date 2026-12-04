@@ -40,8 +40,8 @@ const sheetSrc = fs.readFileSync(path.join(root, "js/app/drawing-sheet.js"), "ut
 const drawSrc = fs.readFileSync(path.join(root, "js/app/drawing.js"), "utf8");
 const delSrc = fs.readFileSync(path.join(root, "js/ui/v3-rack-delete.js"), "utf8");
 
-ok("測定キャッシュ meas2", indexSrc.indexOf("v3-measure.js?v=20261203-v320") >= 0 && indexSrc.indexOf("measure-product.js?v=20261203-v320") >= 0);
-ok("cad-ops / capture / pushrod キャッシュ", indexSrc.indexOf("v3-cad-ops.js?v=20261203-dbl2") >= 0 && indexSrc.indexOf("drawing-capture.js?v=20261203-v320") >= 0 && indexSrc.indexOf("v3-pushrod.js?v=20261203-v320") >= 0);
+ok("測定キャッシュ meas2", indexSrc.indexOf("v3-measure.js?v=20261204-v321") >= 0 && indexSrc.indexOf("measure-product.js?v=20261204-v321") >= 0);
+ok("cad-ops / capture / pushrod キャッシュ", indexSrc.indexOf("v3-cad-ops.js?v=20261203-dbl2") >= 0 && indexSrc.indexOf("drawing-capture.js?v=20261204-v321") >= 0 && indexSrc.indexOf("v3-pushrod.js?v=20261204-v321") >= 0);
 ok("測定は keepPushrod で拾う", measSrc.indexOf("keepPushrod: true") >= 0);
 ok("削除 pick は keepPushrod しない", delSrc.indexOf("keepPushrod") < 0 && delSrc.indexOf("includeLeg: true") >= 0);
 ok("classifyMesh の kind は joint のまま", rodSrc.indexOf('kind: "joint"') >= 0 && rodSrc.indexOf("fromPushrod: true") >= 0 && rodSrc.indexOf('kind: "pushrod"') < 0);

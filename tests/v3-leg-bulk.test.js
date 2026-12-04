@@ -27,10 +27,10 @@ function load(rel, sandbox) {
   vm.runInNewContext(code, sandbox, { filename: rel });
 }
 
-ok("index が leg-bulk を読む", indexSrc.indexOf("js/app/v3-leg-bulk.js?v=20261203-v320") >= 0);
-ok("toolbar キャッシュ bulk3", indexSrc.indexOf("v3-cad-toolbar.js?v=20261203-v320") >= 0);
-ok("main キャッシュ bulk3", indexSrc.indexOf("main.js?v=20261203-v320") >= 0);
-ok("pool キャッシュ bulk3", indexSrc.indexOf("v3-instance-pool.js?v=20261203-v320") >= 0);
+ok("index が leg-bulk を読む", indexSrc.indexOf("js/app/v3-leg-bulk.js?v=20261204-v321") >= 0);
+ok("toolbar キャッシュ bulk3", indexSrc.indexOf("v3-cad-toolbar.js?v=20261204-v321") >= 0);
+ok("main キャッシュ bulk3", indexSrc.indexOf("main.js?v=20261204-v321") >= 0);
+ok("pool キャッシュ bulk3", indexSrc.indexOf("v3-instance-pool.js?v=20261204-v321") >= 0);
 ok("LEG分割caretを廃止", toolbarSrc.indexOf("v3-cad-leg-menu") < 0 && toolbarSrc.indexOf("v3-cad-split-caret") < 0 && toolbarSrc.indexOf('data-v3-cad-split') < 0);
 ok("LEGアイコンからメニュー", toolbarSrc.indexOf("openLegMenu") >= 0 && bulkSrc.indexOf("toggleMenu") >= 0);
 ok("メニューは2項目のみ", bulkSrc.indexOf("LEG ON/OFF") >= 0 && bulkSrc.indexOf("LEG設定") >= 0 && bulkSrc.indexOf('data-v3-leg-bulk-action="bulk"') < 0);

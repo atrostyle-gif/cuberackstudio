@@ -37,7 +37,7 @@ const drawSrc = fs.readFileSync(path.join(root, "js/app/v3-product-draw.js"), "u
 const dimSrc = fs.readFileSync(path.join(root, "js/app/dimension-utils.js"), "utf8");
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
 
-ok("キャッシュ boards.js?v=20261203-v320", indexSrc.indexOf("js/parts/boards.js?v=20261203-v320") >= 0);
+ok("キャッシュ boards.js?v=20261204-v321", indexSrc.indexOf("js/parts/boards.js?v=20261204-v321") >= 0);
 ok("端面隙間は 3.25mm（3.0+0.25）", /SHELF_END_GAP_MM = SHELF_ANGLE_THICK_MM \+ SHELF_ANGLE_CLEARANCE_MM/.test(boardsSrc) && /SHELF_ANGLE_THICK_MM = 3\.0/.test(boardsSrc) && /SHELF_ANGLE_CLEARANCE_MM = 0\.25/.test(boardsSrc));
 ok("両側 6.5mm を引く", /SHELF_BOTH_GAPS_MM = SHELF_END_GAP_MM \* 2/.test(boardsSrc) && boardsSrc.indexOf("shelfSizeFromInnerMm") >= 0);
 ok("整数丸めを棚板寸法に使わない", !/Math\.round\(\s*(widthMm|depthMm|innerWidthMm|innerDepthMm)/.test(boardsSrc));

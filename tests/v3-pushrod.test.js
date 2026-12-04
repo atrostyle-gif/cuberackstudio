@@ -65,7 +65,7 @@ ok("FIT は TopEnd を Pushrod と排他", dimFitSrc.indexOf("const base = eff +
 ok("Studio 正本は組立寸法 90/120", rodSrc.indexOf("S: { min: 90, max: 120 }") >= 0 && rodSrc.indexOf("L: { min: 120, max: 150 }") >= 0);
 ok("FIT の 76〜95 を Studio 正本にしない", rodSrc.indexOf("S: { min: 76, max: 95 }") < 0);
 ok("部材キーは camelCase", rodSrc.indexOf('KEY_S = "pushrodS"') >= 0 && rodSrc.indexOf('KEY_L = "pushrodL"') >= 0);
-ok("index が pushrod を読む", indexSrc.indexOf("js/app/v3-pushrod.js?v=20261203-v320") >= 0);
+ok("index が pushrod を読む", indexSrc.indexOf("js/app/v3-pushrod.js?v=20261204-v321") >= 0);
 ok("ダイアログ主表示は接地面基準", rodSrc.indexOf('（組立 " + fmt(cMin)') >= 0 && rodSrc.indexOf('"最小高さ " + fmt(cMin) + " mm"') >= 0);
 ok("ダイアログは共通床面を補足に残す", rodSrc.indexOf("共通床面基準 最小") >= 0);
 ok("ダイアログに脚部構成を出す", rodSrc.indexOf("footDialogSummary") >= 0 && rodSrc.indexOf("標準LEGから +") >= 0);
@@ -341,7 +341,7 @@ ok("図面ウィンドウは CAD の Htext を落とさない", mathSrc.indexOf(
 ok("図面 payload に pushrodType を載せる", mainSrc.indexOf("out.pushrodType = j.pushrodType") >= 0);
 ok("図面UVは preview.box を含む", drawingSrc.indexOf("payload.preview && payload.preview.box") >= 0);
 ok("正投影の印刷パスに Pushrod を描く", drawingSrc.indexOf('g.kind.indexOf("pushrod")') >= 0);
-ok("図面HTMLキャッシュ rod10", drawHtml.indexOf("drawing-sheet.js?v=20261203-v320") >= 0 && drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0);
+ok("図面HTMLキャッシュ rod10", drawHtml.indexOf("drawing-sheet.js?v=20261204-v321") >= 0 && drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0);
 ok("preview meshes がある画面は 2D 部材を重ねない", sheetSrc.indexOf("hasMeshes") >= 0 && orthoSrc.indexOf("function overlayReady") >= 0);
 ok("見積は未設定重量を0g確定しない", estHtml.indexOf("算出不可（未設定あり）") >= 0);
 ok("ローダーは公式 Pushrod を保護", loaderSrc.indexOf("preserveBundledOfficialPushrod") >= 0);

@@ -41,14 +41,14 @@ const structSrc = fs.existsSync(path.join(root, "js/app/v3-structures.js"))
   ? read("js/app/v3-structures.js")
   : "";
 
-ok("キャッシュ shelf2 drawing", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-handoff.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-preview.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-sheet.js?v=20261203-v320") >= 0);
-ok("キャッシュ shelf2 CAD", indexSrc.indexOf("main.js?v=20261203-v320") >= 0
-  && indexSrc.indexOf("drawing-capture.js?v=20261203-v320") >= 0
-  && indexSrc.indexOf("v3-measure.js?v=20261203-v320") >= 0
-  && indexSrc.indexOf("v3-leveling-foot.js?v=20261203-v320") >= 0);
+ok("キャッシュ shelf2 drawing", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-handoff.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-preview.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-sheet.js?v=20261204-v321") >= 0);
+ok("キャッシュ shelf2 CAD", indexSrc.indexOf("main.js?v=20261204-v321") >= 0
+  && indexSrc.indexOf("drawing-capture.js?v=20261204-v321") >= 0
+  && indexSrc.indexOf("v3-measure.js?v=20261204-v321") >= 0
+  && indexSrc.indexOf("v3-leveling-foot.js?v=20261204-v321") >= 0);
 
 ok("初回は named window を replace", mainSrc.indexOf("location.replace") >= 0 && mainSrc.indexOf("navigateDrawingWindow") >= 0);
 ok("BroadcastChannel RELOAD", mainSrc.indexOf("CUBERACK_DRAWING_RELOAD") >= 0 && drawSrc.indexOf("CUBERACK_DRAWING_RELOAD") >= 0);

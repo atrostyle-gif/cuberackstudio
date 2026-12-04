@@ -95,10 +95,10 @@ ok("描画は pDTop/pDBottom を使う", drawSrc.indexOf("pDTop.y, dimLineRightX
   && drawSrc.indexOf("strokeDim(dimLineRightX, pDTop.y, dimLineRightX, pDBottom.y") >= 0);
 ok("ヒットも D 両端を使う", drawSrc.indexOf("consider(lineX, pDTop.y, lineX, pDBottom.y") >= 0);
 ok("下面投影軸は変えない", read("js/app/drawing-view.js").indexOf("case \"bottom\": return { u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 0, z: -1 }") >= 0);
-ok("キャッシュ rod10", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-math.js?v=20261203-v320") >= 0
-  && mainSrc.indexOf("drawing.html?v=20261203-v320") >= 0
-  && indexSrc.indexOf("drawing-math.js?v=20261203-v320") >= 0);
+ok("キャッシュ rod10", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-math.js?v=20261204-v321") >= 0
+  && mainSrc.indexOf("drawing.html?v=20261204-v321") >= 0
+  && indexSrc.indexOf("drawing-math.js?v=20261204-v321") >= 0);
 ok("18.3 帳尻加算をしない", mathSrc.indexOf("planDimPaperAnchors") >= 0 && !/\bx0\s*[+\-]=\s*18\.3/.test(mathSrc));
 
 if (failed.length) {

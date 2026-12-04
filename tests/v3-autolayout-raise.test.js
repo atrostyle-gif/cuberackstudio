@@ -352,7 +352,7 @@ ok("生成は既存関数へ委譲", panelSrc.indexOf("handleAutoLayoutFromTool"
 ok("ツールバーは既存ボタン経由", autoSrc.indexOf("v3AutoLayoutPanel") >= 0);
 ok("床ビーム省略が条件付き", autoSrc.indexOf("if (!raiseBottom || bottomBeams)") >= 0);
 ok("POLE100 立ち上げブロック", autoSrc.indexOf("5.5") >= 0 && autoSrc.indexOf("connectPole(floorIdx, idx)") >= 0);
-ok("キャッシュ更新", indexSrc.indexOf("v3-autolayout-panel.js?v=20261028-raise6") >= 0 && indexSrc.indexOf("autolayout.js?v=20261028-raise2") >= 0);
+ok("キャッシュ更新", indexSrc.indexOf("v3-autolayout-panel.js?v=20261028-raise6") >= 0 && indexSrc.indexOf("autolayout.js?v=20261204-v321") >= 0);
 ok("立ち上げ長さドロップダウン", panelSrc.indexOf("立ち上げPOLEの長さ") >= 0 && panelSrc.indexOf("v3-al-raise-len") >= 0);
 ok("OFF時は長さ選択を出さない", /if \(!on\) return html;[\s\S]*v3-al-raise-len/.test(panelSrc));
 ok("高さ段数に立ち上げ行", panelSrc.indexOf("v3-al-hrow-raise") >= 0 && panelSrc.indexOf("<em>立ち上げ</em>") >= 0);

@@ -39,8 +39,8 @@ const dimSrc = fs.readFileSync(path.join(root, "js/app/dimension-utils.js"), "ut
 const autoSrc = fs.readFileSync(path.join(root, "js/features/autolayout.js"), "utf8");
 const connSrc = fs.readFileSync(path.join(root, "js/parts/connectors.js"), "utf8");
 
-ok("product-draw を index が読む", indexSrc.indexOf("js/app/v3-product-draw.js?v=20261203-v320") >= 0);
-ok("構造物モジュールを読む", indexSrc.indexOf("js/app/v3-structures.js?v=20261203-v320") >= 0);
+ok("product-draw を index が読む", indexSrc.indexOf("js/app/v3-product-draw.js?v=20261204-v321") >= 0);
+ok("構造物モジュールを読む", indexSrc.indexOf("js/app/v3-structures.js?v=20261204-v321") >= 0);
 ok("通常ONでクエリ不要", drawSrc.indexOf("localStorage は参照しない") >= 0 && drawSrc.indexOf("return true;") >= 0);
 ok("localStorage 有効化に依存しない", drawSrc.indexOf("crsProductDraw") < 0);
 ok("混在CADは位置関係未保証と明示", drawSrc.indexOf("構造物との正確な位置関係は検証できません") >= 0);

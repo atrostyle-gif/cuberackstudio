@@ -31,9 +31,9 @@ function load(file, sandbox) {
 }
 
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
-ok("measure-product を読み込む", indexSrc.indexOf("js/app/measure-product.js?v=20261203-v320") >= 0);
-ok("v3-measure キャッシュ", indexSrc.indexOf("v3-measure.js?v=20261203-v320") >= 0);
-ok("product-draw を読み込む", indexSrc.indexOf("js/app/v3-product-draw.js?v=20261203-v320") >= 0);
+ok("measure-product を読み込む", indexSrc.indexOf("js/app/measure-product.js?v=20261204-v321") >= 0);
+ok("v3-measure キャッシュ", indexSrc.indexOf("v3-measure.js?v=20261204-v321") >= 0);
+ok("product-draw を読み込む", indexSrc.indexOf("js/app/v3-product-draw.js?v=20261204-v321") >= 0);
 ok("dimension-utils の 18.35 を変えない", /JOINT_BALL_DIAMETER\s*=\s*18\.35/.test(
   fs.readFileSync(path.join(root, "js/app/dimension-utils.js"), "utf8")
 ));

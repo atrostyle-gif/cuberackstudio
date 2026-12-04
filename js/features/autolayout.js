@@ -270,45 +270,65 @@ function getAlignedJointIndices(axis, baseJoint) {
     .map((o) => o.i);
 }
 
-// 片側固定・片側シフト（境界座標1本方式）
-function shiftClusterJointsOnSide(aIndex, bIndex, axis, delta, limitClusterId = -1) {
+// 片側固定・片側シフト（アンカー MIN/MAX 対応）
+// - 選択BEAMの a/b 向きに依存しない（固定面は anchorPref で決める）
+// - 固定面より「動かす側」にあるクラスター内JBをまとめて平行移動
+// - 平行BEAMは同一面上のJBが同時に動くため連動する
+function shiftClusterJointsOnSide(aIndex, bIndex, axis, delta, limitClusterId = -1, anchorPref = "MIN") {
   const a = joints?.[aIndex];
-  if (!a || !axis || !Number.isFinite(delta)) return;
+  const b = joints?.[bIndex];
+  if (!a || !b || !axis || !Number.isFinite(delta)) return;
 
-  // a側を固定、aの座標を境界にする
-  const boundary = a[axis];
+  const eps = 1e-6;
+  const aV = Number(a[axis]) || 0;
+  const bV = Number(b[axis]) || 0;
+  const preferMin = String(anchorPref || "MIN").toUpperCase() !== "MAX";
+
+  // MIN = 小さい側固定 / MAX = 大きい側固定
+  const fixedCoord = preferMin ? Math.min(aV, bV) : Math.max(aV, bV);
+  const moveCoord = preferMin ? Math.max(aV, bV) : Math.min(aV, bV);
+
+  // 長さを増やす方向へ動かす（動かす面が固定面より大きいなら +delta、小さければ -delta）
+  const moveDelta = (moveCoord >= fixedCoord) ? delta : -delta;
+  const moveGreaterSide = moveCoord >= fixedCoord;
 
   let movedCount = 0;
 
   for (let i = 0; i < joints.length; i++) {
-  const j = joints[i];
-  if (!j) continue;
+    const j = joints[i];
+    if (!j) continue;
 
-  // ★別ラック遮断（ラック単位B）
-  //  - limitClusterId が有効なときだけ制限する
-  //  - jointClusterId が未整備でも落ちないようにガード
-  if (limitClusterId >= 0) {
-    if (!Array.isArray(jointClusterId) || jointClusterId[i] !== limitClusterId) {
-      continue;
+    // ★別ラック遮断（ラック単位B）
+    if (limitClusterId >= 0) {
+      if (!Array.isArray(jointClusterId) || jointClusterId[i] !== limitClusterId) {
+        continue;
+      }
+    }
+
+    const v = Number(j[axis]) || 0;
+    const onMoveSide = moveGreaterSide
+      ? (v > fixedCoord + eps)
+      : (v < fixedCoord - eps);
+
+    if (onMoveSide) {
+      j[axis] = v + moveDelta;
+      movedCount++;
     }
   }
 
-  // 境界より「大きい側」だけを動かす
-  if (j[axis] > boundary) {
-    j[axis] += delta;
-    movedCount++;
-  }
-}
-
-  console.log("[shiftClusterJointsOnSide FIXED]", {
+  console.log("[shiftClusterJointsOnSide]", {
     axis,
     delta,
-    boundary,
+    moveDelta,
+    anchorPref: preferMin ? "MIN" : "MAX",
+    fixedCoord,
+    moveCoord,
+    aIndex,
+    bIndex,
     movedCount
   });
 
   if (movedCount > 0) {
-    // メッシュ位置を更新
     if (typeof syncJointMeshesFromData === "function") {
       syncJointMeshesFromData();
     }

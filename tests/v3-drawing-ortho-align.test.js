@@ -92,10 +92,10 @@ ok("2DとWebGLを同時に重ねない", sheetSrc.indexOf("_skipOrthoMembers = !
   && sheetSrc.indexOf("overlayReady()") < 0);
 ok("正投影カメラは Orthographic", previewSrc.indexOf("OrthographicCamera") >= 0);
 ok("3D完成図の Perspective を残す", previewSrc.indexOf("PerspectiveCamera") >= 0);
-ok("キャッシュ rod10 drawing-math", drawHtml.indexOf("drawing-math.js?v=20261203-v320") >= 0
-  && indexSrc.indexOf("drawing-math.js?v=20261203-v320") >= 0);
-ok("キャッシュ rod10 図面本体", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0
-  && mainSrc.indexOf("drawing.html?v=20261203-v320") >= 0);
+ok("キャッシュ rod10 drawing-math", drawHtml.indexOf("drawing-math.js?v=20261204-v321") >= 0
+  && indexSrc.indexOf("drawing-math.js?v=20261204-v321") >= 0);
+ok("キャッシュ rod10 図面本体", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0
+  && mainSrc.indexOf("drawing.html?v=20261204-v321") >= 0);
 ok("寸法は独立レイヤー", drawSrc.indexOf("beginDimLayer") >= 0 && drawSrc.indexOf("dimTargets") >= 0);
 ok("ortho-nav が dim canvas を持つ", read("js/app/drawing-ortho-nav.js").indexOf("draw-ortho-dims") >= 0
   && drawHtml.indexOf(".draw-ortho-dims") >= 0);

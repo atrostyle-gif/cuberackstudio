@@ -63,7 +63,7 @@ ok("uiLayout に保存", cadSrc.indexOf("cadIcons") >= 0 && cadSrc.indexOf("patc
 ok("レイアウト初期化で戻す", workspaceSrc.indexOf("applyCadIcons") >= 0 && cadSrc.indexOf("v3-layout-reset") >= 0);
 ok("ドッキング処理を残す", workspaceSrc.indexOf("bindToolbarDrag") >= 0 && indexSrc.indexOf("v3-tb-grip") >= 0);
 ok("ヘッダー並び替えを残す", northSrc.indexOf("bindHeaderReorder") >= 0);
-ok("キャッシュバンプ", indexSrc.indexOf("v3-cad-toolbar.js?v=20261203-v320") >= 0 && indexSrc.indexOf("v3-layout-store.js?v=20261202-st1") >= 0);
+ok("キャッシュバンプ", indexSrc.indexOf("v3-cad-toolbar.js?v=20261204-v321") >= 0 && indexSrc.indexOf("v3-layout-store.js?v=20261202-st1") >= 0);
 ok("pointercancel では並びを破棄しない", /pointercancel[\s\S]{0,280}endCadDrag\(ev, false\)/.test(cadSrc));
 
 console.log("");

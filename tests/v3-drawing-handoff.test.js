@@ -76,9 +76,9 @@ ok("図面は旧 payload を自動読込しない", !/localStorage\.getItem\("__
 ok("図面は requestId 不一致を無視", drawSrc.indexOf("ignored mismatched drawing request") >= 0);
 ok("図面は古い payload を無視", drawSrc.indexOf("ignored stale drawing payload") >= 0);
 ok("最新取得失敗を明示", drawSrc.indexOf("最新の図面データを取得できませんでした") >= 0);
-ok("handoff スクリプト", drawHtml.indexOf("drawing-handoff.js?v=20261203-v320") >= 0 && indexSrc.indexOf("drawing-handoff.js?v=20261203-v320") >= 0);
-ok("drawing.js キャッシュ rod10", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0);
-ok("main.js キャッシュ rod9", indexSrc.indexOf("main.js?v=20261203-v320") >= 0);
+ok("handoff スクリプト", drawHtml.indexOf("drawing-handoff.js?v=20261204-v321") >= 0 && indexSrc.indexOf("drawing-handoff.js?v=20261204-v321") >= 0);
+ok("drawing.js キャッシュ rod10", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0);
+ok("main.js キャッシュ rod9", indexSrc.indexOf("main.js?v=20261204-v321") >= 0);
 ok("named window を replace で再読込", mainSrc.indexOf("location.replace") >= 0 && mainSrc.indexOf("CUBERACK_DRAWING_RELOAD") >= 0);
 ok("図面は opener の新 payload を受理", drawSrc.indexOf("fromOpener") >= 0 && drawSrc.indexOf("CUBERACK_DRAWING_RELOAD") >= 0);
 ok("capture 前に applyNow", fs.readFileSync(path.join(root, "js/app/drawing-capture.js"), "utf8").indexOf("syncDrawingSource") >= 0);

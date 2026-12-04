@@ -44,7 +44,7 @@ const adminHtml = fs.readFileSync(path.join(root, "admin-pricing-9fd83.html"), "
 
 ok("部材キーは camelCase", footSrc.indexOf('KEY_A = "levelingFootA"') >= 0 && footSrc.indexOf('KEY_B = "levelingFootB"') >= 0);
 ok("snake_case キーは使わない", footSrc.indexOf("leveling_foot_a") < 0 && catSrc.indexOf("leveling_foot_a") < 0);
-ok("index が leveling-foot を読む", indexSrc.indexOf("js/app/v3-leveling-foot.js?v=20261203-v320") >= 0);
+ok("index が leveling-foot を読む", indexSrc.indexOf("js/app/v3-leveling-foot.js?v=20261204-v321") >= 0);
 ok("脚エディタは preferLeg しない", footSrc.indexOf("preferLeg: false") >= 0 && footSrc.indexOf("preferLeg: true") < 0);
 ok("脚付きJBを脚編集へ奪わない", footSrc.indexOf("hasLegAtJoint") < 0 || !/tryOpenAtClient[\s\S]*hasLegAtJoint/.test(footSrc));
 ok("図面用 exportSnapshot", footSrc.indexOf("function exportSnapshot") >= 0 && footSrc.indexOf('"footABase"') >= 0 && footSrc.indexOf('"footB"') >= 0);

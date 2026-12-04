@@ -34,11 +34,11 @@ const opsSrc = fs.readFileSync(path.join(root, "js/ui/v3-cad-ops.js"), "utf8");
 const captureSrc = fs.readFileSync(path.join(root, "js/app/drawing-capture.js"), "utf8");
 const drawingSrc = fs.readFileSync(path.join(root, "js/app/drawing.js"), "utf8");
 
-ok("キャッシュ meas3 measure", indexSrc.indexOf("v3-measure.js?v=20261203-v320") >= 0);
-ok("キャッシュ dbl1 foot", indexSrc.indexOf("v3-leveling-foot.js?v=20261203-v320") >= 0);
+ok("キャッシュ meas3 measure", indexSrc.indexOf("v3-measure.js?v=20261204-v321") >= 0);
+ok("キャッシュ dbl1 foot", indexSrc.indexOf("v3-leveling-foot.js?v=20261204-v321") >= 0);
 ok("キャッシュ dbl2 cad-ops", indexSrc.indexOf("v3-cad-ops.js?v=20261203-dbl2") >= 0);
-ok("キャッシュ meas3 capture", indexSrc.indexOf("drawing-capture.js?v=20261203-v320") >= 0);
-ok("キャッシュ meas3 drawing", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0);
+ok("キャッシュ meas3 capture", indexSrc.indexOf("drawing-capture.js?v=20261204-v321") >= 0);
+ok("キャッシュ meas3 drawing", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0);
 
 ok("kindAbbrev 定義", measSrc.indexOf("function kindAbbrev") >= 0);
 ok("measureLabelText 定義", measSrc.indexOf("function measureLabelText") >= 0);

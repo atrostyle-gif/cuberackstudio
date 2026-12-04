@@ -75,13 +75,13 @@ ok("3Dズームは rAF にまとめる", isoSrc.indexOf("requestAnimationFrame(f
 ok("ローカルWebGL中は CAD再キャプチャしない", isoSrc.indexOf("if (!canLocal()) scheduleHigh()") >= 0);
 ok("ローカル中は CAD view で上書きしない", isoSrc.indexOf("if (nextView && !canLocal()) view = nextView") >= 0);
 ok("正投影ズーム処理は残す", orthoSrc.indexOf("orthoZoomAt") >= 0 && orthoSrc.indexOf("onWheel") >= 0);
-ok("キャッシュ rod10 drawing", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-iso-nav.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-ortho-nav.js?v=20261203-v320") >= 0
-  && drawHtml.indexOf("drawing-math.js?v=20261203-v320") >= 0
-  && mainSrc.indexOf("drawing.html?v=20261203-v320") >= 0
-  && indexSrc.indexOf("main.js?v=20261203-v320") >= 0
-  && indexSrc.indexOf("drawing-capture.js?v=20261203-v320") >= 0);
+ok("キャッシュ rod10 drawing", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-iso-nav.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-ortho-nav.js?v=20261204-v321") >= 0
+  && drawHtml.indexOf("drawing-math.js?v=20261204-v321") >= 0
+  && mainSrc.indexOf("drawing.html?v=20261204-v321") >= 0
+  && indexSrc.indexOf("main.js?v=20261204-v321") >= 0
+  && indexSrc.indexOf("drawing-capture.js?v=20261204-v321") >= 0);
 
 if (failed.length) {
   console.log("\nFAILED " + failed.length + "/" + (passed + failed.length));

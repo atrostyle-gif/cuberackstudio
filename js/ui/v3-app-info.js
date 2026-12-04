@@ -8,9 +8,16 @@
 (function () {
   const info = {
     name: "Cube Rack Studio",
-    product: "3.2.0",
+    product: "3.2.1",
     phase: "CUI-3B.1",
     channel: "prod",
+    // 製品向けリリースノート（バージョン情報ダイアログ）
+    releaseNotes: [
+      "長さ変更ツール: 基準JBの位置ずれを修正",
+      "平行BEAMの連動不良・斜め化を修正（a/b向き非依存のMIN/MAX面シフト）",
+      "Undo/Redo後の長さ変更を正常化",
+      "V3.2.0の全機能を維持",
+    ],
   };
 
   function productLabel() {
@@ -34,6 +41,7 @@
     product: info.product,
     phase: info.phase,
     channel: info.channel,
+    releaseNotes: info.releaseNotes.slice(),
     productLabel,
     shortLabel,
     internalLabel,

@@ -76,9 +76,9 @@ ok("図面凡例も SKU", captureSrc.indexOf("getPoleColorLengthMm") >= 0);
 ok("外形計算の CAD 参照は残す", captureSrc.indexOf("if (typeof window.getPoleLength === \"function\") return window.getPoleLength(p);") >= 0);
 
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
-ok("キャッシュ sku1", indexSrc.indexOf("dimension-utils.js?v=20261203-v320") >= 0
-  && indexSrc.indexOf("main.js?v=20261203-v320") >= 0
-  && indexSrc.indexOf("v3-instance-pool.js?v=20261203-v320") >= 0);
+ok("キャッシュ sku1", indexSrc.indexOf("dimension-utils.js?v=20261204-v321") >= 0
+  && indexSrc.indexOf("main.js?v=20261204-v321") >= 0
+  && indexSrc.indexOf("v3-instance-pool.js?v=20261204-v321") >= 0);
 
 function skuCount(poles) {
   const m = {};

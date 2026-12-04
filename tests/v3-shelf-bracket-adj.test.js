@@ -29,7 +29,7 @@ function load(file, sandbox) {
 const indexSrc = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const brSrc = fs.readFileSync(path.join(root, "js/utils/shelf-brackets.js"), "utf8");
 
-ok("キャッシュ br2", indexSrc.indexOf("shelf-brackets.js?v=20261203-v320") >= 0);
+ok("キャッシュ br2", indexSrc.indexOf("shelf-brackets.js?v=20261204-v321") >= 0);
 ok("取付BEAM共有で隣接判定", brSrc.indexOf("hasBeamBetween") >= 0 && brSrc.indexOf("getPerimeterBeamEdges") >= 0);
 ok("AABB近接のEPS_Z隣接を使わない", brSrc.indexOf("EPS_Z") < 0 && brSrc.indexOf("isRightNeighbor") < 0);
 ok("角JBだけでは隣接にしないコメント", brSrc.indexOf("角のJB共有") >= 0);

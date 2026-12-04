@@ -45,7 +45,7 @@
 // =========================================================
 
 window.openDrawingTop = function () {
-  window.open("./drawing.html?v=20261203-v320", "cuberack_drawing", "width=1100,height=800");
+  window.open("./drawing.html?v=20261204-v321", "cuberack_drawing", "width=1100,height=800");
 };
 
 function applyMaterialToAllMeshes() {
@@ -706,11 +706,14 @@ const clusterArr =
 const selectedClusterId =
   (clusterArr && Number.isFinite(clusterArr[aIndex])) ? clusterArr[aIndex] : null;
 
+// 固定側は UI アンカー（MIN/MAX）。a/b の向きには依存させない
+const anchorPref = document.getElementById("anchor-side")?.value || "MIN";
+
 // まず shift を試す（ラック単位の移動）
 if (selectedClusterId == null) {
-  shiftClusterJointsOnSide(aIndex, bIndex, axis, delta);
+  shiftClusterJointsOnSide(aIndex, bIndex, axis, delta, -1, anchorPref);
 } else {
-  shiftClusterJointsOnSide(aIndex, bIndex, axis, delta, selectedClusterId);
+  shiftClusterJointsOnSide(aIndex, bIndex, axis, delta, selectedClusterId, anchorPref);
 }
 
 // --- フォールバック：shift後に実長が変わっていなければ端点だけ動かす ---
@@ -726,20 +729,24 @@ try {
 
   if (Math.abs(lenAfterShift - targetLen) > 1e-6) {
     console.warn("[len] shift moved 0 (or ineffective) → fallback endpoint move", { axis, delta, lenAfterShift, target: targetLen });
-    // どちら側を動かすか：UIのアンカー（MIN/MAX）を尊重
-    const anchorPref = document.getElementById("anchor-side")?.value || "MIN";
     const aV = axis === "x" ? (ja2?.x ?? 0) : axis === "y" ? (ja2?.y ?? 0) : (ja2?.z ?? 0);
     const bV = axis === "x" ? (jb2?.x ?? 0) : axis === "y" ? (jb2?.y ?? 0) : (jb2?.z ?? 0);
 
     // MIN固定＝小さい側固定 / MAX固定＝大きい側固定
-    const fixedIsA = (anchorPref === "MIN") ? (aV <= bV) : (aV >= bV);
+    const fixedIsA = (String(anchorPref).toUpperCase() !== "MAX") ? (aV <= bV) : (aV >= bV);
     const moveIdx = fixedIsA ? bIndex : aIndex;
+    const fixedIdx = fixedIsA ? aIndex : bIndex;
     const mj = joints?.[moveIdx];
+    const fj = joints?.[fixedIdx];
 
-    if (mj) {
-      if (axis === "x") mj.x = (Number(mj.x) || 0) + delta;
-      else if (axis === "y") mj.y = (Number(mj.y) || 0) + delta;
-      else mj.z = (Number(mj.z) || 0) + delta;
+    if (mj && fj) {
+      const moveV = axis === "x" ? (mj.x ?? 0) : axis === "y" ? (mj.y ?? 0) : (mj.z ?? 0);
+      const fixedV = axis === "x" ? (fj.x ?? 0) : axis === "y" ? (fj.y ?? 0) : (fj.z ?? 0);
+      // 動かす端が固定端より小さい場合は符号を反転（長さが増える方向へ）
+      const signedDelta = (moveV >= fixedV) ? delta : -delta;
+      if (axis === "x") mj.x = (Number(mj.x) || 0) + signedDelta;
+      else if (axis === "y") mj.y = (Number(mj.y) || 0) + signedDelta;
+      else mj.z = (Number(mj.z) || 0) + signedDelta;
     }
   }
 } catch (e) {
@@ -750,6 +757,8 @@ try {
   syncJointMeshesFromData?.();
   syncConnectorMeshesFromData?.();
   syncLegMeshesFromData?.();
+  // 製品実寸のワールド再計算（ピンCAD差分の正本を長さ変更後へ追従）
+  try { window.v3MeasureProduct?.invalidateGraph?.(); } catch (e) {}
 }
 
   // --- オーダー/プリセット判定（仕様通り：プリセット外=オーダー） ---
@@ -7378,7 +7387,7 @@ function initMaterialApplyButtonsUI() {
   const hint = document.getElementById("drawing-hint");
   if (!btn) return;
 
-  const DRAWING_URL = "./drawing.html?v=20261203-v320";
+  const DRAWING_URL = "./drawing.html?v=20261204-v321";
   const HANDOFF = window.v3DrawingHandoff || null;
   const WINDOW_NAME = (HANDOFF && HANDOFF.WINDOW_NAME) || "CubeRackDrawing";
 

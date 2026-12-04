@@ -36,11 +36,11 @@ const dimSrc = fs.readFileSync(path.join(root, "js/app/dimension-utils.js"), "ut
 const mathSrc = fs.readFileSync(path.join(root, "js/app/drawing-math.js"), "utf8");
 const capSrc = fs.readFileSync(path.join(root, "js/app/drawing-capture.js"), "utf8");
 
-ok("キャッシュ jbext dim", indexSrc.indexOf("dimension-utils.js?v=20261203-v320") >= 0);
-ok("キャッシュ jbext math", indexSrc.indexOf("drawing-math.js?v=20261203-v320") >= 0 && drawHtml.indexOf("drawing-math.js?v=20261203-v320") >= 0);
-ok("キャッシュ jbext capture", indexSrc.indexOf("drawing-capture.js?v=20261203-v320") >= 0);
-ok("キャッシュ jbext estimate", indexSrc.indexOf("estimate.js?v=20261203-v320") >= 0);
-ok("キャッシュ jbext drawing", drawHtml.indexOf("drawing.js?v=20261203-v320") >= 0);
+ok("キャッシュ jbext dim", indexSrc.indexOf("dimension-utils.js?v=20261204-v321") >= 0);
+ok("キャッシュ jbext math", indexSrc.indexOf("drawing-math.js?v=20261204-v321") >= 0 && drawHtml.indexOf("drawing-math.js?v=20261204-v321") >= 0);
+ok("キャッシュ jbext capture", indexSrc.indexOf("drawing-capture.js?v=20261204-v321") >= 0);
+ok("キャッシュ jbext estimate", indexSrc.indexOf("estimate.js?v=20261204-v321") >= 0);
+ok("キャッシュ jbext drawing", drawHtml.indexOf("drawing.js?v=20261204-v321") >= 0);
 ok("N=0 単独JBスタックを返す", dimSrc.indexOf("N=0: 単独JB段") >= 0 || dimSrc.indexOf("N === 0") >= 0);
 ok("空sku列も集計対象", dimSrc.indexOf("skus.length || pts.length >= 1") >= 0);
 ok("planOuterMm がある", mathSrc.indexOf("function planOuterMm") >= 0);
